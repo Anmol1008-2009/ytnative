@@ -508,6 +508,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Opt("Recommendations on the TV's Home", |s| on_off(s.home_recommendations), |s, _| {
                 s.home_recommendations = !s.home_recommendations
             }),
+            Opt("The TV Home row shows", |s| s.home_row_label(), |s, d| s.step_home_row_source(d)),
             ];
             // Only where the TV has a keyboard to choose (`textin::possible`).
             if crate::textin::possible() {

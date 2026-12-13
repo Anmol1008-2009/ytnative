@@ -18,7 +18,7 @@ enum RowAct {
     Remove(String, String),
 }
 
-fn rows_of(cx: &Cx<'_, YtHost>) -> Vec<(Row, RowAct)> {
+fn rows_of(cx: &Cx<'_, YtHost>, manage: bool) -> Vec<(Row, RowAct)> {
     let mut v: Vec<(Row, RowAct)> = cx
         .views
         .store
@@ -29,9 +29,14 @@ fn rows_of(cx: &Cx<'_, YtHost>) -> Vec<(Row, RowAct)> {
             (Row::new(a.name.clone()).value(state).active(a.current).raw(), RowAct::Switch(a.id.clone()))
         })
         .collect();
-    v.push((Row::new("+  Add an account"), RowAct::Add));
-    for a in &cx.views.store.accounts {
-        v.push((Row::new(crate::i18n::tr("Remove {}").replace("{}", &a.name)).raw(), RowAct::Remove(a.id.clone(), a.name.clone())));
+    if manage {
+        v.push((Row::new("+  Add an account"), RowAct::Add));
+        for a in &cx.views.store.accounts {
+            v.push((Row::new(crate::i18n::tr("Remove {}").replace("{}", &a.name)).raw(), RowAct::Remove(a.id.clone(), a.name.clone())));
+        }
+    } else if v.is_empty() {
+        // The quick picker with nobody signed in: the way to one is still there.
+        v.push((Row::new("+  Add an account"), RowAct::Add));
     }
     v
 }
@@ -49,13 +54,26 @@ impl LogicalState for State {
 pub struct AccountsScreen {
     list: VList,
     confirm_remove: Option<String>,
+    /// The full page (switch, add, remove) or the quick picker a click on the sidebar's account
+    /// row opens (the accounts only; switching at once).
+    manage: bool,
 }
 
 impl AccountsScreen {
     pub fn new(entry: EntryId) -> Self {
+        Self::with(entry, true)
+    }
+
+    /// The quick picker of a click on the sidebar's account row.
+    pub fn switcher(entry: EntryId) -> Self {
+        Self::with(entry, false)
+    }
+
+    fn with(entry: EntryId, manage: bool) -> Self {
         AccountsScreen {
             list: VList { entry, group: G, base: BASE, rect: Rect::new(360.0, 200.0, 1200.0, 800.0), row_h: 60.0, text_size: 28 },
             confirm_remove: None,
+            manage,
         }
     }
 }
@@ -66,15 +84,24 @@ impl Machine<YtHost> for AccountsScreen {
         if let Some(a) = super::common::press_commit_as_activate(ev, cx, |_| true) {
             return self.step(&a, cx, fx);
         }
-        let rows = rows_of(cx);
+        let rows = rows_of(cx, self.manage);
         match ev {
             ScreenEvent::Activate(e) => {
                 if let Some(i) = self.list.index(*e, rows.len()) {
                     match rows[i].1.clone() {
-                        RowAct::Switch(id) => match yt_core::accounts::list().ok().and_then(|l| l.into_iter().find(|a| a.id == id)).and_then(|a| a.password) {
-                            Some(hash) if !hash.is_empty() => fx.push(Fx::Nav(NavOp::Push(YtArg::Pin(crate::host::PinPurpose::SwitchAccount(id, hash))))),
-                            _ => fx.push(Fx::App(YtFx::Act(UserAction::SwitchAccount(id)))),
-                        },
+                        RowAct::Switch(id) => {
+                            // The quick picker goes away at once: the page under it comes back
+                            // with the other account's feeds.
+                            if !self.manage {
+                                fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
+                            }
+                            match yt_core::accounts::list().ok().and_then(|l| l.into_iter().find(|a| a.id == id)).and_then(|a| a.password) {
+                                Some(hash) if !hash.is_empty() => {
+                                    fx.push(Fx::Nav(NavOp::Push(YtArg::Pin(crate::host::PinPurpose::SwitchAccount(id, hash)))))
+                                }
+                                _ => fx.push(Fx::App(YtFx::Act(UserAction::SwitchAccount(id)))),
+                            }
+                        }
                         RowAct::Add => fx.push(Fx::Nav(NavOp::Push(YtArg::SignIn))),
                         RowAct::Remove(id, name) => {
                             // Press twice to confirm.
@@ -102,20 +129,20 @@ impl Machine<YtHost> for AccountsScreen {
 
 impl Focusable<YtHost> for AccountsScreen {
     fn groups(&self, cx: &Cx<'_, YtHost>, out: &mut Vec<GroupSpec>) {
-        out.push(self.list.spec(rows_of(cx).len()));
+        out.push(self.list.spec(rows_of(cx, self.manage).len()));
     }
     fn group_of(&self, _key: &u32, _cx: &Cx<'_, YtHost>) -> Option<GroupId> {
         Some(G)
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, YtHost>) -> Step<u32> {
-        self.list.neighbour(key, dir, rows_of(cx).len())
+        self.list.neighbour(key, dir, rows_of(cx, self.manage).len())
     }
     fn place(&self, key: &u32, cx: &Cx<'_, YtHost>, _at: At) -> Option<Placed> {
-        let n = rows_of(cx).len();
+        let n = rows_of(cx, self.manage).len();
         self.list.place(*key, n, self.list.focused(cx, n))
     }
     fn reconcile(&self, want: FocusKey<u32>, cx: &Cx<'_, YtHost>) -> FocusKey<u32> {
-        if self.list.index(want.elem, rows_of(cx).len()).is_some() { want } else { self.list.key(0) }
+        if self.list.index(want.elem, rows_of(cx, self.manage).len()).is_some() { want } else { self.list.key(0) }
     }
     fn seat(&self, _g: GroupId, _from: Placed, _cx: &Cx<'_, YtHost>) -> FocusKey<u32> {
         self.list.key(0)
@@ -136,8 +163,9 @@ impl Screen<YtHost> for AccountsScreen {
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, YtHost>) {
         let p = f.painter;
         let cx = f.cx;
-        ui::text(p, "Accounts", 360.0, 80.0, 48, ui::WHITE, ui::ALIGN_LEFT, true);
-        let rows: Vec<Row> = rows_of(cx).into_iter().map(|r| r.0).collect();
+        let title = crate::i18n::tr(if self.manage { "Accounts" } else { "Switch account" });
+        ui::text(p, title, 360.0, 80.0, 48, ui::WHITE, ui::ALIGN_LEFT, true);
+        let rows: Vec<Row> = rows_of(cx, self.manage).into_iter().map(|r| r.0).collect();
         self.list.draw(p, f.measure, &rows, self.list.focused(cx, rows.len()));
         self.list.stops(f, rows.len());
         super::common::toast(p, cx);

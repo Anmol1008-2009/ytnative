@@ -70,6 +70,9 @@ pub enum YtArg {
     /// none) and Unsubscribe, as YouTube's button offers them.
     BellMenu,
     Accounts,
+    /// Pick another user (a click on the sidebar's account row): only the accounts, switching
+    /// at once. Adding and removing them is the Accounts page (a held OK on that row).
+    AccountsSwitch,
     Comments(String),
     /// Replies to one comment: (replies continuation, parent author).
     Replies(String, String),
@@ -111,6 +114,7 @@ impl ScreenArg for YtArg {
             YtArg::Menu(_) => 7,
             YtArg::PlayerMenu => 8,
             YtArg::Accounts => 9,
+            YtArg::AccountsSwitch => 42,
             YtArg::Comments(_) => 10,
             YtArg::SearchFilters(_) => 11,
             YtArg::Replies(..) => 12,
@@ -416,6 +420,7 @@ impl Mounter<YtHost> for Mount {
             YtArg::BellMenu => Box::new(screens::menu::MenuScreen::bell(entry, cx)),
             YtArg::UpdatePrompt => Box::new(screens::menu::MenuScreen::update(entry)),
             YtArg::Accounts => Box::new(screens::accounts::AccountsScreen::new(entry)),
+            YtArg::AccountsSwitch => Box::new(screens::accounts::AccountsScreen::switcher(entry)),
             YtArg::Comments(v) => Box::new(screens::comments::CommentsScreen::new(entry, v.clone(), None)),
             YtArg::Replies(token, author) => Box::new(screens::comments::CommentsScreen::new(entry, token.clone(), Some(author.clone()))),
             YtArg::Info => Box::new(screens::info::InfoScreen::new(entry, None)),
@@ -3232,9 +3237,15 @@ impl Rig<YtHost> for AppRig {
                 let audio_only = self.store.settings.audio_only;
                 let mini_player = self.store.settings.mini_player;
                 let recommendations = crate::recommended::wanted(&self.store.settings);
+                let home_row_source = self.store.settings.home_row_source.clone();
                 let continue_row = self.store.settings.continue_watching_home;
                 f(&mut self.store.settings);
                 self.save_settings();
+                // "The TV Home row shows" changed: the cards on the TV's home are the old feed's
+                // still; they go and the new feed's come at once (the next frame tick publishes).
+                if self.store.settings.home_row_source != home_row_source {
+                    crate::recommended::feed_changed(self.now_ms);
+                }
                 // "Continue watching on Home" shows or takes away its row at once.
                 if self.store.settings.continue_watching_home != continue_row {
                     self.store.refresh_continue_row();

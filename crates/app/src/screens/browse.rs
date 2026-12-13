@@ -197,28 +197,30 @@ pub struct BrowseScreen {
 fn nav_items(cx: &Cx<'_, YtHost>) -> Vec<NavItem> {
     let s = &cx.views.store.settings;
     let signed_in = cx.views.store.signed_in;
-    let mut v: Vec<NavItem> = s
+    let mut sections: Vec<NavItem> = s
         .sections
         .iter()
         .filter_map(|k| Section::from_key(k))
         .filter(|sec| sec.allowed(signed_in, s.child_mode))
         .map(NavItem::Section)
         .collect();
-    if v.is_empty() {
-        v.push(NavItem::Section(Section::Home));
+    if sections.is_empty() {
+        sections.push(NavItem::Section(Section::Home));
     }
-    // At the top (under Search), while videos are queued.
+    // The account first, above Search: a click picks another user, a held OK manages them.
+    let mut v: Vec<NavItem> = vec![NavItem::Account];
+    if !s.child_mode {
+        v.push(NavItem::Search);
+    }
+    // While videos are queued, "Play next" sits under Search.
     let queued = cx.views.store.play_next.len();
     if queued > 0 {
-        v.insert(0, NavItem::Queue(queued));
+        v.push(NavItem::Queue(queued));
     }
+    v.extend(sections);
     v.extend(s.pinned.iter().map(|(t, id, p)| NavItem::Pinned(t.clone(), id.clone(), p.clone())));
     v.extend(cx.views.store.groups.iter().map(|(id, t)| NavItem::Group(id.clone(), t.clone())));
-    if !s.child_mode {
-        v.insert(0, NavItem::Search);
-    }
     v.push(NavItem::Settings);
-    v.push(NavItem::Account);
     v
 }
 
@@ -365,7 +367,15 @@ impl BrowseScreen {
                     YtArg::Settings(crate::host::SettingsPage::Root)
                 })));
             }
-            NavItem::Account => fx.push(Fx::Nav(NavOp::Push(if cx.views.store.signed_in { YtArg::Accounts } else { YtArg::SignIn }))),
+            NavItem::Account => {
+                let store = &cx.views.store;
+                fx.push(Fx::Nav(NavOp::Push(match (store.signed_in, store.accounts.len()) {
+                    // More than one user: a click picks one; a held OK manages them.
+                    (true, n) if n > 1 => YtArg::AccountsSwitch,
+                    (true, _) => YtArg::Accounts,
+                    (false, _) => YtArg::SignIn,
+                })))
+            }
         }
     }
 
@@ -605,6 +615,11 @@ impl Machine<YtHost> for BrowseScreen {
                 match self.nav.index(e, items.len()).map(|i| items[i].clone()) {
                     Some(NavItem::Section(s)) => fx.push(Fx::Nav(NavOp::Present(YtArg::SectionMenu(s.key().to_string())))),
                     Some(NavItem::Group(id, _)) => fx.push(Fx::Nav(NavOp::Present(YtArg::GroupMenu(id)))),
+                    // Held OK on the account: the menu that adds and removes users.
+                    Some(NavItem::Account) => {
+                        let arg = if cx.views.store.signed_in { YtArg::Accounts } else { YtArg::SignIn };
+                        fx.push(Fx::Nav(NavOp::Push(arg)));
+                    }
                     _ => return Handled::No,
                 }
                 return Handled::Yes;

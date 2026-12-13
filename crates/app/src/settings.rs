@@ -578,10 +578,12 @@ pub struct Settings {
     pub ambient_mode: bool,
     /// Play a muted preview inside the focused video card's thumbnail (`preview.rs`).
     pub video_previews: bool,
-    /// Publish the newest Subscriptions videos as cards in the TV's home "Recommended" row
-    /// (`recommended.rs`), which LG Home and the third-party homes read from the application
-    /// manager.
+    /// Publish videos as cards in the TV's home "Recommended" row (`recommended.rs`), which LG
+    /// Home and the third-party homes (Glasshouse) read from the application manager.
     pub home_recommendations: bool,
+    /// What those cards show: "subscriptions" (the newest videos of the Subscriptions feed, as
+    /// before), "recommended" (YouTube's what-to-watch page), or "channel|{browse id}|{params}|{title}".
+    pub home_row_source: String,
     /// BACK in the player keeps the video playing in a small window over the page under it
     /// (`mini.rs`), instead of stopping it. Off until chosen: an experiment.
     pub mini_player: bool,
@@ -728,10 +730,73 @@ impl Default for Settings {
             ambient_mode: true,
             video_previews: false,
             home_recommendations: false,
+            home_row_source: "subscriptions".into(),
             mini_player: false,
             mini_corner: 3,
             mini_size: 1,
         }
+    }
+}
+
+/// What the card row ytnative publishes to the TV's home shows.
+impl Settings {
+    /// A source that names a channel: (browse id, params, title).
+    pub fn channel_source(source: &str) -> Option<(String, Option<String>, String)> {
+        let rest = source.strip_prefix("channel|")?;
+        let mut parts = rest.splitn(3, '|');
+        let id = parts.next().filter(|s| !s.is_empty())?.to_string();
+        let params = parts.next().filter(|s| !s.is_empty()).map(str::to_string);
+        let title = parts.next().unwrap_or("").to_string();
+        Some((id, params, title))
+    }
+
+    /// The setting value that puts a channel's videos in the TV's home row.
+    pub fn home_row_from_channel(id: &str, params: Option<&str>, title: &str) -> String {
+        format!("channel|{id}|{}|{title}", params.unwrap_or(""))
+    }
+
+    pub fn home_row_channel(&self) -> Option<(String, Option<String>, String)> {
+        Self::channel_source(&self.home_row_source)
+    }
+
+    pub fn home_row_is_recommended(&self) -> bool {
+        self.home_row_source == "recommended"
+    }
+
+    pub fn home_row_label(&self) -> String {
+        match self.home_row_channel() {
+            Some((_, _, title)) if !title.trim().is_empty() => title,
+            Some(_) => crate::i18n::tr("A channel").to_string(),
+            None if self.home_row_is_recommended() => crate::i18n::tr("Recommended").to_string(),
+            None => crate::i18n::tr("Subscriptions").to_string(),
+        }
+    }
+
+    /// "The TV Home row shows" values: (label, value): the Subscriptions feed first (the default),
+    /// then YouTube's recommended page, then the channels pinned to the sidebar. The channel the
+    /// row shows stays in the list even when it is no longer pinned.
+    pub fn home_row_options(&self) -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = vec![
+            (crate::i18n::tr("Subscriptions").to_string(), "subscriptions".to_string()),
+            (crate::i18n::tr("Recommended").to_string(), "recommended".to_string()),
+        ];
+        for (title, id, params) in self.pinned.iter().filter(|(_, id, _)| id.starts_with("UC")) {
+            let value = Self::home_row_from_channel(id, params.as_deref(), title);
+            if !v.iter().any(|(_, x)| *x == value) {
+                v.push((title.clone(), value));
+            }
+        }
+        if !v.iter().any(|(_, x)| *x == self.home_row_source) {
+            v.push((self.home_row_label(), self.home_row_source.clone()));
+        }
+        v
+    }
+
+    /// Steps "The TV Home row shows" `dir` values (LEFT / RIGHT or a pick from its list).
+    pub fn step_home_row_source(&mut self, dir: i32) {
+        let opts = self.home_row_options();
+        let i = opts.iter().position(|(_, v)| *v == self.home_row_source).unwrap_or(0) as i32;
+        self.home_row_source = opts[((i + dir).rem_euclid(opts.len() as i32)) as usize].1.clone();
     }
 }
 
@@ -874,6 +939,40 @@ mod tests {
         assert_eq!(s.controls_time, ControlsTime::Off);
         let s = Settings::from_json(Some(serde_json::json!({"playback_mode": "Shuffle", "repeat": "One"})));
         assert_eq!(s.playback_mode, PlaybackMode::Shuffle);
+    }
+
+    #[test]
+    fn the_home_row_starts_on_subscriptions() {
+        let s = Settings::from_json(Some(serde_json::json!({"max_height": 720})));
+        assert_eq!(s.home_row_source, "subscriptions");
+    }
+
+    #[test]
+    fn the_home_row_shows_the_source_it_names() {
+        // Any source this build does not know falls back to the Subscriptions feed.
+        let mut s = Settings::from_json(Some(serde_json::json!({"home_row_source": "whatever"})));
+        assert_eq!((s.home_row_channel(), s.home_row_is_recommended()), (None, false));
+        assert_eq!(s.home_row_label(), "Subscriptions");
+        // YouTube's recommended page.
+        s.home_row_source = "recommended".into();
+        assert!(s.home_row_is_recommended());
+        // A channel: its title may hold the separator.
+        let mut s = Settings::from_json(Some(serde_json::json!({"home_row_source": "channel|UCabc|p1|NASA | Live"})));
+        assert_eq!(s.home_row_channel(), Some(("UCabc".into(), Some("p1".into()), "NASA | Live".into())));
+        assert_eq!(s.home_row_label(), "NASA | Live");
+        // Left/right steps through the sources; a channel that is not pinned leaves the list when
+        // another source is picked (its page or the settings' pinned channels bring it back).
+        s.step_home_row_source(-1);
+        assert_eq!(s.home_row_source, "recommended");
+        s.step_home_row_source(-1);
+        assert_eq!(s.home_row_source, "subscriptions");
+        // Pinned channels join the list, after Recommended.
+        let mut s = Settings::default();
+        s.pinned.push(("Chan".into(), "UCchan".into(), None));
+        let opts: Vec<String> = s.home_row_options().into_iter().map(|(l, _)| l).collect();
+        assert_eq!(opts, ["Subscriptions", "Recommended", "Chan"]);
+        s.step_home_row_source(-1);
+        assert_eq!(s.home_row_channel().map(|(id, p, t)| (id, p, t)), Some(("UCchan".into(), None, "Chan".into())));
     }
 
     #[test]

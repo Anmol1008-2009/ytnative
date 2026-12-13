@@ -1,2 +1,2 @@
-- Fixed: a speed above 1x no longer restarts the video every couple of seconds. With "Audio delay" set, the speed now plays on the system player (without the delay); where no other player can take it, the video goes back to 1x (#62, thanks @CaptechOmar)
+- Fixed: a speed above 1x no longer restarts the video every couple of seconds. Where the speed can't be used, the video goes back to 1x with a message (#62, thanks @CaptechOmar)
 - Fixed: signed out, some videos said "This video is not available" although they play on the website. The TV client now gets them without an account too (#64, thanks @lamiska)

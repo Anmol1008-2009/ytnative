@@ -152,16 +152,21 @@ fn cards() -> anyhow::Result<Vec<Item>> {
     let source = crate::settings::Settings::load();
     let mut session = yt_core::session::Session::new()?;
     let signed_in = session.signed_in();
-    if let Some((id, params, _)) = source.home_row_channel() {
-        let page = session.browse(&id, params.as_deref())?;
-        return Ok(pick(&page, true));
+    let mut items = if let Some((id, params, _)) = source.home_row_channel() {
+        pick(&session.browse(&id, params.as_deref())?, true)
+    } else if source.home_row_is_recommended() {
+        pick(&session.home()?, true)
+    } else if signed_in {
+        pick(&session.subscriptions()?, true)
+    } else {
+        // Signed out there is no Subscriptions feed: Home's first row, as before.
+        pick(&session.home()?, false)
+    };
+    // "Hide members-only videos" reaches the row too.
+    if source.hide_members_only {
+        items.retain(|i| !i.members_only);
     }
-    if source.home_row_is_recommended() {
-        let page = session.home()?;
-        return Ok(pick(&page, true));
-    }
-    let page = if signed_in { session.subscriptions()? } else { session.home()? };
-    Ok(pick(&page, signed_in))
+    Ok(items)
 }
 
 /// The videos of `page`, in its order: every shelf (`all_shelves`), or the first row alone, videos

@@ -914,8 +914,8 @@ mod sleep_tests {
     }
 }
 
-/// Content filters from settings (SmartTube's "hide Shorts / watched / upcoming / mixes",
-/// blocked channels).
+/// Content filters from settings (SmartTube's "hide Shorts / watched / upcoming / mixes /
+/// members-only", blocked channels).
 struct Filter<'a> {
     s: &'a Settings,
     hide_shorts: bool,
@@ -971,6 +971,9 @@ impl<'a> Filter<'a> {
             return false;
         }
         if self.s.hide_mixes && it.kind == ItemKind::Mix {
+            return false;
+        }
+        if self.s.hide_members_only && it.members_only {
             return false;
         }
         if self.hide_watched && it.progress.is_some_and(|p| p >= 90) {
@@ -1095,6 +1098,23 @@ mod tests {
     fn ids(st: &Store, row: usize) -> Vec<String> {
         let f = st.feed(&FeedKey::Section(Section::Home)).unwrap();
         f.cards[f.shelves[row].range.clone()].iter().map(|c| c.item.id.clone()).collect()
+    }
+
+    #[test]
+    fn members_only_videos_go_when_the_filter_is_on() {
+        let page = || {
+            let mut p = home_page();
+            p.shelves[0].items[1].members_only = true;
+            p
+        };
+        let mut st = Store::new(Settings::default());
+        st.apply(&FeedKey::Section(Section::Home), page(), false);
+        assert_eq!(ids(&st, 0), ["a", "b", "c"], "shown by default");
+        let mut s = Settings::default();
+        s.hide_members_only = true;
+        let mut st = Store::new(s);
+        st.apply(&FeedKey::Section(Section::Home), page(), false);
+        assert_eq!(ids(&st, 0), ["a", "c"]);
     }
 
     #[test]

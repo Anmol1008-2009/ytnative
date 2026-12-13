@@ -488,6 +488,8 @@ pub struct Settings {
     /// Live and past live streams hidden in Subscriptions.
     pub hide_streams_subscriptions: bool,
     pub hide_mixes: bool,
+    /// Members-only videos hidden in every list (YouTube's "Members only" badge).
+    pub hide_members_only: bool,
     pub blocked_channels: Vec<String>,
     /// "auto" (YouTube's account setting decides), "on" or "off" (no history pings, no resume
     /// positions saved).
@@ -681,6 +683,7 @@ impl Default for Settings {
             hide_upcoming_channels: false,
             hide_streams_subscriptions: false,
             hide_mixes: false,
+            hide_members_only: false,
             blocked_channels: Vec::new(),
             watch_history: "auto".into(),
             search_history: true,

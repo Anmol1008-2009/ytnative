@@ -168,7 +168,7 @@ impl Screen<YtHost> for AccountsScreen {
     fn draw(&mut self, f: &mut DrawFrame<'_, '_, YtHost>) {
         let p = f.painter;
         let cx = f.cx;
-        let title = crate::i18n::tr(if self.manage { "Accounts" } else { "Switch account" });
+        let title = if self.manage { "Accounts" } else { "Switch account" };
         ui::text(p, title, 360.0, 80.0, 48, ui::WHITE, ui::ALIGN_LEFT, true);
         let rows: Vec<Row> = rows_of(cx, self.manage).into_iter().map(|r| r.0).collect();
         self.list.draw(p, f.measure, &rows, self.list.focused(cx, rows.len()));

@@ -1,0 +1,3 @@
+- Changed: your account is now at the top of the sidebar. With more than one account, clicking it lets you switch at once; hold OK to add or remove accounts (#63, thanks @cchrkk)
+- New: "The TV Home row shows" in Settings > Interface picks what the cards on the TV's home show: Subscriptions, YouTube's recommended videos, or a channel. A channel's menu also has "Show this channel on the TV's Home" (#63, thanks @cchrkk)
+- New: "Hide members-only videos" in Settings > Content filters (#63, thanks @cchrkk)

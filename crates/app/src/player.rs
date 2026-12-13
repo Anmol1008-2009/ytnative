@@ -244,6 +244,10 @@ pub struct Player {
     pub feed_prefs: Option<crate::feed::Prefs>,
     /// The "Playback engine" setting: VOD goes to engine B only when this is on.
     pub prefer_feed: bool,
+    /// A speed engine B refused, played again on the system player: "Audio delay" (which only
+    /// engine B applies) does not keep the video on engine B then, or the restart would land on
+    /// engine B again and loop (#62).
+    pub speed_on_system: bool,
     feed: crate::feed::FeedPlayer,
     /// A resolved video the worker hands to engine B (started on the main thread in `tick`).
     handoff: Arc<Mutex<Option<Handoff>>>,
@@ -299,15 +303,16 @@ struct Handoff {
 /// brands' sets) too: the system player there stops loading the video after a few seconds while
 /// it still reports playing (#56).
 #[cfg(not(windows))]
-fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs, prefer: bool, acb: bool) -> bool {
+fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs, prefer: bool, for_speed: bool, acb: bool) -> bool {
     if !crate::feed::FeedPlayer::available() {
         return false;
     }
     match crate::feed::FeedPlayer::choose(resolved, prefs) {
         Some(_) if acb || resolved.is_live || tv_lite() => true,
         // "Audio delay" is applied by engine B only: it takes every video it can play then,
-        // whatever the engine setting (the system player has no way to shift the sound).
-        Some(_) if crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0 => true,
+        // whatever the engine setting (the system player has no way to shift the sound), except
+        // for a speed engine B refused: the speed wins.
+        Some(_) if !for_speed && crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0 => true,
         Some(c) => prefer && (c.video_codec != crate::feed::VideoCodec::H264 || c.video["height"].as_u64().unwrap_or(0) > 1080),
         None => false,
     }
@@ -336,6 +341,7 @@ impl Player {
             luna: None,
             feed_prefs: None,
             prefer_feed: false,
+            speed_on_system: false,
             feed: crate::feed::FeedPlayer::new(),
             handoff: Default::default(),
             gen: Default::default(),
@@ -425,7 +431,7 @@ impl Player {
             return;
         };
         let (status, media_id) = (self.status.clone(), self.media_id.clone());
-        let feed = self.feed_prefs.clone().map(|p| (p, self.prefer_feed, self.handoff.clone()));
+        let feed = self.feed_prefs.clone().map(|p| (p, self.prefer_feed, self.speed_on_system, self.handoff.clone()));
         let spawned = plx_base::task::spawn("play", move || {
             let live = || gen.load(std::sync::atomic::Ordering::SeqCst) == my_gen;
             if refused {
@@ -711,7 +717,7 @@ fn run(
     media_id: &Arc<Mutex<Option<String>>>,
     prefs: yt_core::streams::Prefs,
     start_ms: Option<u64>,
-    feed: Option<(crate::feed::Prefs, bool, Arc<Mutex<Option<Handoff>>>)>,
+    feed: Option<(crate::feed::Prefs, bool, bool, Arc<Mutex<Option<Handoff>>>)>,
     live: &dyn Fn() -> bool,
     gen: u64,
 ) -> anyhow::Result<bool> {
@@ -769,8 +775,8 @@ fn run(
     // Audio only: engine A plays a manifest without video (any TV, any video codec); only a stream
     // it cannot play that way (live, no AAC) goes on as usual.
     let audio_mpd = if prefs.audio_only && !resolved.is_live { resolved.audio_mpd(&prefs) } else { None };
-    if let Some((fp, prefer, slot)) = feed.filter(|_| audio_mpd.is_none()) {
-        if wants_feed(&resolved, &fp, prefer, window_id.is_none()) {
+    if let Some((fp, prefer, for_speed, slot)) = feed.filter(|_| audio_mpd.is_none()) {
+        if wants_feed(&resolved, &fp, prefer, for_speed, window_id.is_none()) {
             crate::log("player: handing the video to engine B (Feed)");
             if !publish(&slot, live, Handoff { gen, session: session.clone(), video_id: video_id.to_string(), resolved, start_ms }) {
                 return Ok(false);

@@ -1,0 +1,1 @@
+- Fixed: a speed above 1x no longer restarts the video every couple of seconds. With "Audio delay" set, the speed now plays on the system player (without the delay); where no other player can take it, the video goes back to 1x (#62, thanks @CaptechOmar)

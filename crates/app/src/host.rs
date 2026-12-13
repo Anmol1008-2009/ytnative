@@ -614,6 +614,9 @@ pub struct AppRig {
     pub system_restart: Option<(String, Option<String>)>,
     /// The speed that restart keeps, for that video only.
     restart_rate: Option<(String, f32)>,
+    /// The last video restarted for a refused speed: refused again (engine B is the only engine
+    /// for it), it goes back to 1x instead of restarting over and over (#62).
+    speed_restarted: Option<String>,
     /// A video the connection could not carry: (video id, the highest quality it may use).
     quality_cap: Option<(String, u32)>,
     /// The quality chosen for a video in the player's menu: (video id, height), for that video only.
@@ -725,6 +728,7 @@ impl AppRig {
             played: None,
             error_retried: None,
             restart_rate: None,
+            speed_restarted: None,
             quality_cap: None,
             quality_pick: None,
             name_refreshed: false,
@@ -1486,14 +1490,16 @@ impl AppRig {
         if self.player_view.rate_refused && self.system_restart.is_none() {
             self.player.status.lock().unwrap().rate_refused = false;
             let v = self.player_view.video_id.clone();
-            if acb {
-                crate::log(&format!("speed {}x refused by engine B; webOS 4 has no other engine: back to 1x", self.player_view.rate));
+            let again = !v.is_empty() && self.speed_restarted.as_deref() == Some(v.as_str());
+            if acb || again {
+                crate::log(&format!("speed {}x refused by engine B; no other engine for this video: back to 1x", self.player_view.rate));
                 self.player.set_rate(1.0);
                 self.store.toast("This speed is not available on this TV", now_ms);
             } else if !v.is_empty() {
                 crate::log(&format!("speed {}x refused by engine B; restarting {v} on the system player", self.player_view.rate));
                 self.feed_no_rate = true;
                 self.restart_rate = Some((v.clone(), self.player_view.rate));
+                self.speed_restarted = Some(v.clone());
                 self.pending_start = Some((v.clone(), self.player_view.position_ms));
                 self.system_restart = Some((v, self.current_playlist.clone()));
                 self.store.toast("This speed needs the system player: switching", now_ms);
@@ -2552,7 +2558,9 @@ impl AppRig {
             fp.audio_language = prefs.audio_language.clone();
             self.player.feed_prefs = Some(fp);
             // A speed other than 1x on a TV whose engine B refused one: the system player.
-            self.player.prefer_feed = s.engine == "auto" && !(self.feed_no_rate && (speed - 1.0).abs() > 0.01);
+            let speed_on_system = self.feed_no_rate && (speed - 1.0).abs() > 0.01;
+            self.player.prefer_feed = s.engine == "auto" && !speed_on_system;
+            self.player.speed_on_system = speed_on_system;
             self.player.same_volume = s.same_volume;
         }
         self.player.start(video_id, self.session.clone(), prefs, extras, start);

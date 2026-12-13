@@ -90,10 +90,10 @@ impl Machine<YtHost> for AccountsScreen {
                 if let Some(i) = self.list.index(*e, rows.len()) {
                     match rows[i].1.clone() {
                         RowAct::Switch(id) => {
-                            // The quick picker goes away at once: the page under it comes back
-                            // with the other account's feeds.
+                            // The quick picker (a pushed page) goes away at once: the page under
+                            // it comes back with the other account's feeds.
                             if !self.manage {
-                                fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
+                                fx.push(Fx::Nav(NavOp::Pop));
                             }
                             match yt_core::accounts::list().ok().and_then(|l| l.into_iter().find(|a| a.id == id)).and_then(|a| a.password) {
                                 Some(hash) if !hash.is_empty() => {
@@ -102,7 +102,12 @@ impl Machine<YtHost> for AccountsScreen {
                                 _ => fx.push(Fx::App(YtFx::Act(UserAction::SwitchAccount(id)))),
                             }
                         }
-                        RowAct::Add => fx.push(Fx::Nav(NavOp::Push(YtArg::SignIn))),
+                        RowAct::Add => {
+                            if !self.manage {
+                                fx.push(Fx::Nav(NavOp::Pop));
+                            }
+                            fx.push(Fx::Nav(NavOp::Push(YtArg::SignIn)));
+                        }
                         RowAct::Remove(id, name) => {
                             // Press twice to confirm.
                             if self.confirm_remove.as_deref() == Some(id.as_str()) {

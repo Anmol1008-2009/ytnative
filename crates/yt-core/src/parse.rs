@@ -17,7 +17,7 @@ pub fn page(resp: &Value) -> Page {
         page.shelves.insert(0, loose);
     }
     if page.continuation.is_none() {
-        page.continuation = page_continuation(resp);
+        page.continuation = page_continuation(resp).or_else(|| web_continuation(resp));
     }
     page.shelves.retain(|s| !s.items.is_empty());
     page.shelves = merge_grid_rows(std::mem::take(&mut page.shelves));
@@ -27,10 +27,14 @@ pub fn page(resp: &Value) -> Page {
     page
 }
 
-/// A channel page's name, from its header (`tvSurfaceContentRenderer.header.channelHeaderRenderer`).
+/// A channel page's name, from its header (`tvSurfaceContentRenderer.header.channelHeaderRenderer`),
+/// or the web client's channel metadata (a channel's videos list, `channel_videos`).
 fn header_title(resp: &Value) -> Option<String> {
     let surface = &resp["contents"]["tvBrowseRenderer"]["content"]["tvSurfaceContentRenderer"];
-    text(&surface["header"]["channelHeaderRenderer"]["title"]).filter(|t| !t.trim().is_empty())
+    text(&surface["header"]["channelHeaderRenderer"]["title"])
+        .or_else(|| text(&resp["metadata"]["channelMetadataRenderer"]["title"]))
+        .or_else(|| text(&resp["header"]["pageHeaderRenderer"]["pageTitle"]))
+        .filter(|t| !t.trim().is_empty())
 }
 
 /// TV grids arrive as a run of untitled shelves, one per row. Join each run into one shelf.
@@ -403,6 +407,37 @@ fn page_continuation(resp: &Value) -> Option<String> {
     candidates.iter().find_map(|c| continuation_token(c))
 }
 
+/// A continuation of the newer web surfaces (a channel's videos list, `channel_videos`): the last
+/// item of the grid is a `continuationItemRenderer` carrying the next page's token.
+fn web_continuation(resp: &Value) -> Option<String> {
+    fn find(v: &Value, depth: usize) -> Option<String> {
+        if depth > 64 {
+            return None;
+        }
+        match v {
+            Value::Object(m) => {
+                if let Some(t) = m
+                    .get("continuationItemRenderer")
+                    .and_then(|c| c["continuationEndpoint"]["continuationCommand"]["token"].as_str())
+                {
+                    return Some(t.to_string());
+                }
+                for (k, x) in m {
+                    if k != "frameworkUpdates" && k != "responseContext" {
+                        if let Some(t) = find(x, depth + 1) {
+                            return Some(t);
+                        }
+                    }
+                }
+                None
+            }
+            Value::Array(a) => a.iter().find_map(|x| find(x, depth + 1)),
+            _ => None,
+        }
+    }
+    find(resp, 0)
+}
+
 fn first_continuation(v: &Value) -> Option<String> {
     match v {
         Value::Object(m) => {
@@ -431,6 +466,15 @@ fn continuation_token(c: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn a_web_grid_continues_with_its_continuation_item() {
+        let resp = serde_json::json!({ "contents": { "richGridRenderer": { "contents": [
+            { "richItemRenderer": { "content": { "videoRenderer": { "videoId": "A" } } } },
+            { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "NEXT" } } } }
+        ] } } });
+        assert_eq!(super::page(&resp).continuation.as_deref(), Some("NEXT"));
+    }
 
     #[test]
     fn a_page_that_is_one_grid_continues_with_the_grids_token() {

@@ -60,6 +60,8 @@ enum Act {
     /// Add to / remove from "Play next": (video, add).
     PlayNext(Video, bool),
     Pin(String, String, Option<String>),
+    /// Show this channel's videos in the TV's home row: (title, browse id, params).
+    HomeFeed(String, String, Option<String>),
     AddToGroup(Option<String>, String, String, Option<String>),
     Unpin(String),
     SearchFor(String),
@@ -560,6 +562,10 @@ impl MenuScreen {
                 } else {
                     tagged.push(("pin", tr("Pin to sidebar").to_string(), Act::Pin(card.title.clone(), browse_id.clone(), params.clone())));
                 }
+                if browse_id.starts_with("UC") {
+                    // This channel in the TV's home row ("The TV Home row shows").
+                    tagged.push(("pin", tr("Show this channel on the TV's Home").to_string(), Act::HomeFeed(card.title.clone(), browse_id.clone(), params.clone())));
+                }
             }
             if let Some(v) = card.video_id().filter(|_| cx.views.store.in_continue_row(card.elem)) {
                 let history = card.item.menu.iter().find(|m| m.kind == yt_core::actions::MenuKind::RemoveFromHistory && m.token().is_some()).cloned();
@@ -1015,6 +1021,17 @@ impl MenuScreen {
                 let (t, id, p) = (t.clone(), id.clone(), p.clone());
                 fx.push(Fx::App(YtFx::Toast(tr("Pinned {}").replace("{}", &t))));
                 fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| s.pinned.push((t, id, p))))));
+                fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
+            }
+            Act::HomeFeed(t, id, p) => {
+                let (t, id, p) = (t.clone(), id.clone(), p.clone());
+                let source = crate::settings::Settings::home_row_from_channel(&id, p.as_deref(), &t);
+                fx.push(Fx::App(YtFx::Toast(tr("The TV Home row now shows {}").replace("{}", &t))));
+                fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| {
+                    s.home_row_source = source;
+                    // A row switched off would make the choice do nothing: it comes on.
+                    s.home_recommendations = true;
+                }))));
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
             }
             Act::Share(url, title) => {

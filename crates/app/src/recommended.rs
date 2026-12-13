@@ -6,9 +6,10 @@
 //! `deeplink` in `main.rs` already opens (`https://www.youtube.com/tv?v=<id>`). Nothing here goes
 //! through LG's servers or the viewer's account.
 //!
-//! Off by default (Settings › Interface › "Recommendations on the TV's Home"). While it is on, the
-//! newest videos of the Subscriptions feed (Home's first row when signed out) are published a
-//! minute after a start and then every 30 minutes; switched off, the cards are removed again.
+//! Off by default (Settings › Interface › "Recommendations on the TV's Home"). While it is on,
+//! the feed picked in "The TV Home row shows" — the Subscriptions feed (the default; Home's first
+//! row when signed out), YouTube's recommended page, or a channel — is published a minute after a
+//! start and then every 30 minutes; switched off, the cards are removed again.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use yt_core::model::{Item, ItemKind, Page};
@@ -112,6 +113,16 @@ pub fn set_enabled(enabled: bool, now_ms: u32) {
 /// Another account signed in or out: the last account's cards go, and this one's are published
 /// at once (after a publish still running for the last one), not up to half an hour later.
 pub fn account_changed(now_ms: u32) {
+    refresh(now_ms);
+}
+
+/// "The TV Home row shows" changed: the last feed's cards would no longer match, so they go and
+/// the new feed's are published at once.
+pub fn feed_changed(now_ms: u32) {
+    refresh(now_ms);
+}
+
+fn refresh(now_ms: u32) {
     if ENABLED.load(Ordering::SeqCst) {
         CLEAR_FIRST.store(true, Ordering::SeqCst);
         NEXT_AT.store(now_ms, Ordering::SeqCst);
@@ -135,19 +146,35 @@ fn clear_now() {
     }
 }
 
-/// The newest videos of the Subscriptions feed, or Home's first row when signed out.
+/// The videos the row shows, from the feed "The TV Home row shows" names: the Subscriptions feed
+/// (the default; Home's first row when signed out), YouTube's recommended page, or a channel.
 fn cards() -> anyhow::Result<Vec<Item>> {
+    let source = crate::settings::Settings::load();
     let mut session = yt_core::session::Session::new()?;
-    let page = if session.signed_in() { session.subscriptions()? } else { session.home()? };
-    Ok(pick(&page, session.signed_in()))
+    let signed_in = session.signed_in();
+    let mut items = if let Some((id, params, _)) = source.home_row_channel() {
+        pick(&session.browse(&id, params.as_deref())?, true)
+    } else if source.home_row_is_recommended() {
+        pick(&session.home()?, true)
+    } else if signed_in {
+        pick(&session.subscriptions()?, true)
+    } else {
+        // Signed out there is no Subscriptions feed: Home's first row, as before.
+        pick(&session.home()?, false)
+    };
+    // "Hide members-only videos" reaches the row too.
+    if source.hide_members_only {
+        items.retain(|i| !i.members_only);
+    }
+    Ok(items)
 }
 
-/// The videos of `page`, in its order: every shelf of the Subscriptions feed, Home's first row
-/// alone, videos (live streams too) only, each once, at most [`MAX_CARDS`].
-fn pick(page: &Page, signed_in: bool) -> Vec<Item> {
+/// The videos of `page`, in its order: every shelf (`all_shelves`), or the first row alone, videos
+/// (live streams too) only, each once, at most [`MAX_CARDS`].
+fn pick(page: &Page, all_shelves: bool) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let shelves = if signed_in { page.shelves.as_slice() } else { page.shelves.get(..1).unwrap_or(&[]) };
+    let shelves = if all_shelves { page.shelves.as_slice() } else { page.shelves.get(..1).unwrap_or(&[]) };
     for item in shelves.iter().flat_map(|s| s.items.iter()) {
         if out.len() >= MAX_CARDS {
             break;

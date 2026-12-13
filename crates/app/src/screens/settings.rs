@@ -445,6 +445,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Opt("Hide upcoming streams on channel pages", |s| on_off(s.hide_upcoming_channels), |s, _| s.hide_upcoming_channels = !s.hide_upcoming_channels),
             Opt("Hide streams in Subscriptions", |s| on_off(s.hide_streams_subscriptions), |s, _| s.hide_streams_subscriptions = !s.hide_streams_subscriptions),
             Opt("Hide mixes", |s| on_off(s.hide_mixes), |s, _| s.hide_mixes = !s.hide_mixes),
+            Opt("Hide members-only videos", |s| on_off(s.hide_members_only), |s, _| s.hide_members_only = !s.hide_members_only),
             Page("Blocked channels", SettingsPage::Blocked),
             Opt("Watch history", |s| match s.watch_history.as_str() { "on" => "On".into(), "off" => "Off".into(), _ => "Automatic".into() }, |s, d| {
                 cycle_str(&["auto", "on", "off"], &mut s.watch_history, d)
@@ -508,6 +509,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Opt("Recommendations on the TV's Home", |s| on_off(s.home_recommendations), |s, _| {
                 s.home_recommendations = !s.home_recommendations
             }),
+            Opt("The TV Home row shows", |s| s.home_row_label(), |s, d| s.step_home_row_source(d)),
             ];
             // Only where the TV has a keyboard to choose (`textin::possible`).
             if crate::textin::possible() {

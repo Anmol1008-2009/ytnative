@@ -140,6 +140,15 @@ pub fn resolve_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Opti
                 eprintln!("[streams] signed-in TV client for {video_id}: {e:#}");
             }
         }
+    } else {
+        // Signed out, the ring may answer "This video is not available" for a video the TV
+        // client plays without an account once its challenges are solved (#64; SmartTube asks
+        // the TV client first, signed in or not).
+        match tv_as(api, video_id, None, None) {
+            Ok(Ok(r)) => return Ok(r),
+            Ok(Err(reason)) => signed = format!("not tried (signed out); signed-out TV client refused: {reason}"),
+            Err(e) => signed = format!("not tried (signed out); signed-out TV client failed: {e:#}"),
+        }
     }
     *LAST_FAILURE.lock().unwrap() = format!("{video_id}: {}; signed-in TV client {signed}", errors.join("; "));
     if let Some(reason) = same_reason(&refusals, errors.len()) {
@@ -198,6 +207,11 @@ pub fn signed_in(api: &Api, video_id: &str, bearer: &str) -> Result<std::result:
 
 /// [`signed_in`] for a brand account (`page_id`, sent as `X-Goog-PageId`).
 pub fn signed_in_as(api: &Api, video_id: &str, bearer: &str, page_id: Option<&str>) -> Result<std::result::Result<Resolved, String>> {
+    tv_as(api, video_id, Some(bearer), page_id)
+}
+
+/// The TV client with solved challenges, signed in or (`bearer` None) not.
+fn tv_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Option<&str>) -> Result<std::result::Result<Resolved, String>> {
     let profile = crate::clients::active(api.http)
         .get("tv_signed_in")
         .or_else(|| crate::clients::builtin().get("tv_signed_in"))
@@ -205,7 +219,7 @@ pub fn signed_in_as(api: &Api, video_id: &str, bearer: &str, page_id: Option<&st
     let url = api.cfg.player_url.as_deref().context("no player script URL on youtube.com/tv")?;
     let player = crate::jsc::Player::load(api.http, url)?;
     let client = Client::Profile(profile);
-    let mut pr = api.player_as(client, video_id, Some(bearer), player.signature_timestamp, page_id)?;
+    let mut pr = api.player_as(client, video_id, bearer, player.signature_timestamp, page_id)?;
     let status = pr["playabilityStatus"]["status"].as_str().unwrap_or("?").to_string();
     if status != "OK" {
         let reason = pr["playabilityStatus"]["reason"].as_str().unwrap_or("").to_string();
@@ -218,7 +232,8 @@ pub fn signed_in_as(api: &Api, video_id: &str, bearer: &str, page_id: Option<&st
             fixed += crate::jsc::decipher_formats(&player, formats)?;
         }
     }
-    eprintln!("[streams] {video_id}: signed-in TV client, {fixed} stream URLs solved in {} ms", t0.elapsed().as_millis());
+    let who = if bearer.is_some() { "signed-in" } else { "signed-out" };
+    eprintln!("[streams] {video_id}: {who} TV client, {fixed} stream URLs solved in {} ms", t0.elapsed().as_millis());
     let mut r = build(client, video_id, pr);
     if r.hls.is_none() && r.dash_live.is_none() && !r.adaptive.iter().any(|f| f["url"].is_string()) {
         bail!("no playable formats after solving the challenges");
@@ -227,7 +242,7 @@ pub fn signed_in_as(api: &Api, video_id: &str, bearer: &str, page_id: Option<&st
     // This client's videoDetails has no title or author: the watch page has them.
     if r.title.is_empty() {
         let headers: Vec<(&str, &str)> = page_id.map(|p| ("X-Goog-PageId", p)).into_iter().collect();
-        match api.call_with(Client::Tv, "next", serde_json::json!({ "videoId": video_id }), Some(bearer), &headers) {
+        match api.call_with(Client::Tv, "next", serde_json::json!({ "videoId": video_id }), bearer, &headers) {
             Ok(next) => {
                 let w = crate::watch::parse_watch(&next);
                 r.title = w.title;

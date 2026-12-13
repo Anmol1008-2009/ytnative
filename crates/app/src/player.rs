@@ -307,15 +307,21 @@ fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs,
     if !crate::feed::FeedPlayer::available() {
         return false;
     }
-    match crate::feed::FeedPlayer::choose(resolved, prefs) {
-        Some(_) if acb || resolved.is_live || tv_lite() => true,
+    let delay = !for_speed && crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0;
+    // Why engine B takes it, for the log: a problem report then shows which rule did (#62).
+    let why = match crate::feed::FeedPlayer::choose(resolved, prefs) {
+        Some(_) if acb => "webOS 4",
+        Some(_) if resolved.is_live => "live",
+        Some(_) if tv_lite() => "webOS TV Lite",
         // "Audio delay" is applied by engine B only: it takes every video it can play then,
         // whatever the engine setting (the system player has no way to shift the sound), except
         // for a speed engine B refused: the speed wins.
-        Some(_) if !for_speed && crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0 => true,
-        Some(c) => prefer && (c.video_codec != crate::feed::VideoCodec::H264 || c.video["height"].as_u64().unwrap_or(0) > 1080),
-        None => false,
-    }
+        Some(_) if delay => "audio delay",
+        Some(c) if prefer && (c.video_codec != crate::feed::VideoCodec::H264 || c.video["height"].as_u64().unwrap_or(0) > 1080) => "engine setting",
+        _ => return false,
+    };
+    crate::log(&format!("player: engine B because of: {why}"));
+    true
 }
 
 /// webOS TV Lite, the webOS LG licenses to other brands (JVC and others): `webos_name` in nyx's

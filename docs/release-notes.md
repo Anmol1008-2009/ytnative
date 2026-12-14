@@ -1,3 +1,4 @@
 - Fixed: a speed above 1x no longer restarts the video every couple of seconds. Where the speed can't be used, the video goes back to 1x with a message (#62, thanks @CaptechOmar)
 - Fixed: signed out, some videos said "This video is not available" although they play on the website. The TV client now gets them without an account too (#64, thanks @lamiska)
 - Fixed: on webOS 4 TVs without root, videos can play again: the app's download of LG's sandbox settings, which adds the video device, always came back empty (#65, thanks @asheezz)
+- New: a channel's page has Home, Latest, Popular and Oldest views next to Subscribe, and opens on its newest videos (#66, thanks @cchrkk)

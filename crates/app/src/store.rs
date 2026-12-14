@@ -194,8 +194,10 @@ impl FeedKey {
         // A channel's page is its videos list in the order `params` names (newest otherwise): the
         // TV client's own channel page comes in YouTube's mixed shelf order, with no sorting. The
         // Channels section's cards carry a channel's uploads playlist ("UU...") rather than the
-        // channel id: both are the channel's videos.
-        if id.starts_with("UC") || id.starts_with("UU") {
+        // channel id: both are the channel's videos. Only the plain uploads list ("UU" + the 22
+        // characters of the channel id): "UULF...", "UUSH..." and the like are 26 long and stay
+        // playlists.
+        if id.starts_with("UC") || (id.starts_with("UU") && id.len() == 24) {
             let channel = if let Some(rest) = id.strip_prefix("UU") { format!("UC{rest}") } else { id.to_string() };
             return FeedKey::Browse { id: channel, params: Some(format!("{CHANNEL_SORT_PREFIX}{}", Self::channel_sort_in(params).key())) };
         }
@@ -1158,8 +1160,8 @@ mod tests {
     fn a_channels_page_is_its_videos_list_in_the_chosen_order() {
         use yt_core::channel_videos::Sort;
         // The Channels section's cards carry the uploads playlist id; the page is the channel's.
-        let latest = FeedKey::browse("UUabc", None);
-        assert_eq!(latest.channel_id(), Some("UCabc"));
+        let latest = FeedKey::browse("UULA_DiR1FfKNvjuUpBHmylQ", None);
+        assert_eq!(latest.channel_id(), Some("UCLA_DiR1FfKNvjuUpBHmylQ"));
         assert_eq!(latest.channel_sort(), Some(Sort::Latest));
         let popular = FeedKey::browse("UCabc", Some(format!("{}popular", CHANNEL_SORT_PREFIX)));
         assert_eq!(popular.channel_sort(), Some(Sort::Popular));
@@ -1168,6 +1170,10 @@ mod tests {
         assert!(home.is_channel_home());
         assert_eq!(home.channel_sort(), None);
         assert_eq!(home.channel_id(), Some("UCabc"));
+        // The channel's long-videos / Shorts lists stay playlists.
+        for id in ["UULFLA_DiR1FfKNvjuUpBHmylQ", "UUSHLA_DiR1FfKNvjuUpBHmylQ"] {
+            assert_eq!(FeedKey::browse(id, None), FeedKey::Browse { id: id.to_string(), params: None });
+        }
         // A playlist is not a channel.
         let pl = FeedKey::browse("VLxyz", None);
         assert_eq!(pl.channel_sort(), None);

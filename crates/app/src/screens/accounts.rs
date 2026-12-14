@@ -185,7 +185,8 @@ impl Screen<YtHost> for AccountsScreen {
 
 // ---------- "Who's watching?" at start ----------
 
-/// Asked once a run: the picker shows when the app starts, not each time Home comes back.
+/// Asked once a run: the picker shows when the app starts, not each time Home comes back (again
+/// only after an hour or more in the background).
 static WHO_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The app was started for a video or a search (a phone's cast, a voice search): no picker.
@@ -193,10 +194,21 @@ pub fn skip_who() {
     WHO_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// True the first time it is asked in a run, when the picker should show: on, signed in, and
-/// more than one account to pick from.
+/// Back in front after [`WHO_AWAY`] or more in the background: ask again, once.
+pub fn ask_who_again() {
+    WHO_ASKED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long the app has to be in the background before "Who's watching?" is asked again.
+pub const WHO_AWAY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// True the first time it is asked in a run (or after [`ask_who_again`]), when the picker should
+/// show: on, signed in, and more than one account to pick from.
 pub fn ask_who_now(cx: &Cx<'_, YtHost>) -> bool {
-    let st = &cx.views.store;
+    ask_who(&cx.views.store)
+}
+
+pub fn ask_who(st: &crate::store::Store) -> bool {
     st.settings.ask_who_is_watching
         && st.signed_in
         && st.accounts.len() >= 2

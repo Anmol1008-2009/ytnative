@@ -388,6 +388,10 @@ fn main() {
         let mut foreground = true;
         // A key or a return to the foreground since the TV took the decoder back.
         let mut viewer_back = false;
+        // "Who's watching?" again: when the app went to the background (wall clock: the TV may
+        // sleep meanwhile), and when to ask after a long time away.
+        let mut away_since: Option<std::time::SystemTime> = None;
+        let mut who_due: Option<u32> = None;
         // Behind another app nothing plays: the last pause sent for that (ms), and until when a
         // phone's video may start while the app is being brought back to the front for it.
         let mut bg_paused_at: Option<u32> = None;
@@ -560,6 +564,7 @@ fn main() {
                         if foreground {
                             log("lifecycle: background");
                             rig.mini_save();
+                            away_since = Some(std::time::SystemTime::now());
                         }
                         foreground = false;
                         wl::release();
@@ -570,6 +575,12 @@ fn main() {
                         // player's page keeps its video paused, as the viewer finds it.
                         rig.mini_return(!foreground);
                         rig.back_in_front(!foreground);
+                        // An hour or more away: maybe someone else is watching now. Asked a moment
+                        // later, so a phone's cast or a voice search coming with the return wins.
+                        if away_since.take().and_then(|t| t.elapsed().ok()).is_some_and(|d| d >= screens::accounts::WHO_AWAY) {
+                            screens::accounts::ask_who_again();
+                            who_due = Some(now.wrapping_add(1000));
+                        }
                         foreground = true;
                         viewer_back = true;
                         // The time away is not idle time in front of the app: no blank the moment
@@ -793,6 +804,16 @@ fn main() {
             // video; the question waits until the player is closed).
             if !rig.player.active() && matches!(d.top_screen().map(|s| s.name()), Some("browse" | "feed")) && update::take_prompt() {
                 d.request(MachineId::Nav, NavOp::Present(YtArg::UpdatePrompt));
+            }
+            // Back after a long time away: "Who's watching?" on a list screen (never over a video).
+            if who_due.is_some_and(|due| now.wrapping_sub(due) as i32 >= 0) {
+                who_due = None;
+                let on_list = !rig.player.active() && matches!(d.top_screen().map(|s| s.name()), Some("browse" | "feed"));
+                if !on_list {
+                    screens::accounts::skip_who(); // back to a video: whoever watches it, not now
+                } else if screens::accounts::ask_who(&rig.store) {
+                    d.request(MachineId::Nav, NavOp::Push(YtArg::WhoIsWatching));
+                }
             }
             // Deep links: a cold launch's or a relaunch's parameters (`v`, `contentTarget`, a search).
             // Held until the root (Browse) is mounted, so BACK from a linked video lands on Home.

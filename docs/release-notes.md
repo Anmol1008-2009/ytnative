@@ -1,3 +1,4 @@
 - New: "Who's watching?" at start when the app has two or more accounts, with each account's picture. BACK keeps the current one. It asks again when the app comes back after an hour or more in the background (on Home, not over a video). Off by default: Settings → About → Ask who's watching at start
 - New: a "Most replayed" graph above the seek bar while you seek, like on the website. Over SponsorBlock segments it takes the segment's colour; it can be turned off in Settings
 - New: times written in comments and in the description (like 12:34) are highlighted and can be jumped to. OK on a comment with a time jumps there (or offers the jump and the replies), and a video without chapters lists the description's times instead. A jump into a SponsorBlock segment plays it instead of skipping it
+- New: the remote's Play button on a video's tile starts the video, as OK does

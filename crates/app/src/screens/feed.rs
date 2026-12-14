@@ -111,6 +111,20 @@ impl FeedScreen {
         let src = self.src(cx);
         !src.cards.iter().any(|c| c.elem == k.elem) || matches!(self.grid.neighbour(&src, k, Dir::Left), Step::Edge)
     }
+    /// OK (or the Play key) on card `e`: a "Play next" video plays from the queue, a playlist's
+    /// video with the playlist after it, any other video with the list after it; the rest opens.
+    fn open_elem(&self, e: u32, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) {
+        let Some(card) = cx.views.store.card(e) else { return };
+        let src = self.src(cx);
+        if let Some(v) = card.video_id().filter(|_| self.key.is_queue()) {
+            common::play_from_queue(v, fx);
+        } else if let Some(pl) = playlist_of(&self.key) {
+            common::open_card_in_playlist(card, src.cards, pl, &self.title(cx), fx);
+        } else {
+            common::open_card_in(card, src.cards, fx);
+        }
+    }
+
     fn src<'a>(&self, cx: &Cx<'a, YtHost>) -> CardsSrc<'a> {
         let f = cx.views.store.feed(&self.key);
         CardsSrc { cards: f.map(|f| f.cards.as_slice()).unwrap_or(&[]), more: f.is_some_and(|f| f.continuation.is_some()) }
@@ -267,6 +281,11 @@ impl Machine<YtHost> for FeedScreen {
         if let Some(a) = super::common::press_commit_as_activate(ev, cx, is_button) {
             return self.step(&a, cx, fx);
         }
+        // The remote's Play key on a video plays it, as OK does.
+        if let Some(e) = super::common::play_key_card(ev, cx) {
+            self.open_elem(e, cx, fx);
+            return Handled::Yes;
+        }
         // A search's cards are kept while a page shows them (`Store::search_opened`).
         if matches!(self.key, FeedKey::Search { .. }) {
             match ev {
@@ -350,15 +369,7 @@ impl Machine<YtHost> for FeedScreen {
         let src = self.src(cx);
         match self.grid.on(ev, cx, &src, fx) {
             Some(CardEvent::Activate(e)) => {
-                if let Some(card) = cx.views.store.card(e) {
-                    if let Some(v) = card.video_id().filter(|_| self.key.is_queue()) {
-                        common::play_from_queue(v, fx);
-                    } else if let Some(pl) = playlist_of(&self.key) {
-                        common::open_card_in_playlist(card, src.cards, pl, &self.title(cx), fx);
-                    } else {
-                        common::open_card_in(card, src.cards, fx);
-                    }
-                }
+                self.open_elem(e, cx, fx);
                 return Handled::Yes;
             }
             Some(CardEvent::Hold(e)) => {

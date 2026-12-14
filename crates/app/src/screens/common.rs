@@ -91,6 +91,17 @@ pub fn press_commit_as_activate(
     }
 }
 
+/// The remote's Play (450) or Play/Pause (261) key on a video's card: that card, to open as OK
+/// does there (it plays the video). None on other cards (a channel, a playlist) or elements.
+pub fn play_key_card(ev: &plx_machine::machine::ScreenEvent<YtHost>, cx: &Cx<'_, YtHost>) -> Option<u32> {
+    use plx_machine::machine::{Edge, InputEvent, InputKind, ScreenEvent};
+    let ScreenEvent::Input(InputEvent { kind: InputKind::Key { wcode: 450 | 261, edge: Edge::Down, .. }, .. }) = ev else {
+        return None;
+    };
+    let elem = cx.focus.current?.elem;
+    cx.views.store.card(elem).filter(|c| c.video_id().is_some()).map(|_| elem)
+}
+
 /// What activating a card does: play a video, open a channel / playlist, run a search.
 pub fn open_card(card: &Card, fx: &mut Effects<'_, YtHost>) {
     let arg = match (&card.item.endpoint, card.item.kind) {

@@ -427,6 +427,24 @@ impl BrowseScreen {
         }
     }
 
+    /// OK (or the Play key) on card `e`: a video plays with its row (or the grid) as what follows,
+    /// a "Play next" video from the queue; anything else opens.
+    fn open_elem(&self, e: u32, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) {
+        let Some(card) = cx.views.store.card(e) else { return };
+        if self.rows_mode(cx) {
+            if let Some(f) = cx.views.store.feed(&self.key()) {
+                let row = f.shelves.iter().find(|r| f.cards[r.range.clone()].iter().any(|c| c.elem == e));
+                let list = row.map(|r| &f.cards[r.range.clone()]).unwrap_or(&f.cards[..]);
+                common::open_card_in(card, list, fx);
+            }
+            return;
+        }
+        match card.video_id().filter(|_| self.key().is_queue()) {
+            Some(v) => common::play_from_queue(v, fx),
+            None => common::open_card_in(card, self.src(cx).cards, fx),
+        }
+    }
+
     fn rows_mode(&self, cx: &Cx<'_, YtHost>) -> bool {
         cx.views.store.feed(&self.key()).is_some_and(|f| f.has_rows())
     }
@@ -451,6 +469,11 @@ impl Machine<YtHost> for BrowseScreen {
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) -> Handled {
         if let Some(a) = common::press_commit_as_activate(ev, cx, |e| e >= NAV_BASE) {
             return self.step(&a, cx, fx);
+        }
+        // The remote's Play key on a video plays it, as OK does.
+        if let Some(e) = common::play_key_card(ev, cx) {
+            self.open_elem(e, cx, fx);
+            return Handled::Yes;
         }
         let items = nav_items(cx);
         self.apply_subs_seek(cx, fx);
@@ -658,11 +681,7 @@ impl Machine<YtHost> for BrowseScreen {
             }
             match ev_out {
                 Some(StackEvent::Card(_, CardEvent::Activate(e))) => {
-                    if let (Some(card), Some(f)) = (cx.views.store.card(e), cx.views.store.feed(&self.key())) {
-                        let row = f.shelves.iter().find(|r| f.cards[r.range.clone()].iter().any(|c| c.elem == e));
-                        let list = row.map(|r| &f.cards[r.range.clone()]).unwrap_or(&f.cards[..]);
-                        common::open_card_in(card, list, fx);
-                    }
+                    self.open_elem(e, cx, fx);
                     return Handled::Yes;
                 }
                 Some(StackEvent::Card(_, CardEvent::Hold(e))) => {
@@ -688,12 +707,7 @@ impl Machine<YtHost> for BrowseScreen {
         }
         match self.grid.on(ev, cx, &src, fx) {
             Some(CardEvent::Activate(e)) => {
-                if let Some(card) = cx.views.store.card(e) {
-                    match card.video_id().filter(|_| self.key().is_queue()) {
-                        Some(v) => common::play_from_queue(v, fx),
-                        None => common::open_card_in(card, src.cards, fx),
-                    }
-                }
+                self.open_elem(e, cx, fx);
                 return Handled::Yes;
             }
             Some(CardEvent::Hold(e)) => {

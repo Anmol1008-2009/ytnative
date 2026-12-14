@@ -209,7 +209,13 @@ impl FeedPlayer {
         let plan = Plan {
             video_fmt: choice.video.clone(),
             audio_fmt: choice.audio.clone(),
-            transport: if resolved.is_live { Transport::Live } else { prefs.transport },
+            transport: if resolved.is_live {
+                Transport::Live
+            } else if matches!(prefs.transport, Transport::Direct) && is_recording(&choice.video) {
+                Transport::Recording
+            } else {
+                prefs.transport
+            },
             resolved,
             user_agent,
             app_id: plx_base::paths::app_id().to_string(),
@@ -448,5 +454,25 @@ impl FeedPlayer {
 impl Drop for FeedPlayer {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// A format of a live stream that has ended but is not processed into a video yet: no byte
+/// ranges to read it by, only the live `&sq=N` segments (`targetDurationSec`).
+fn is_recording(fmt: &serde_json::Value) -> bool {
+    fmt["initRange"].is_null() && fmt["targetDurationSec"].as_f64().is_some_and(|s| s > 0.0) && fmt["url"].is_string()
+}
+
+#[cfg(test)]
+mod recording_tests {
+    #[test]
+    fn an_ended_live_streams_format_is_a_recording() {
+        // As YouTube sends a just-ended stream (`isPostLiveDvr`): segments, no byte ranges.
+        let rec = serde_json::json!({"itag": 399, "url": "https://x/videoplayback?a=1", "targetDurationSec": 5});
+        assert!(super::is_recording(&rec));
+        let vod = serde_json::json!({"itag": 399, "url": "https://x/videoplayback?a=1",
+            "initRange": {"start": "0", "end": "9"}, "indexRange": {"start": "10", "end": "19"}});
+        assert!(!super::is_recording(&vod));
+        assert!(!super::is_recording(&serde_json::json!({"itag": 399, "targetDurationSec": 5})));
     }
 }

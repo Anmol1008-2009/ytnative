@@ -2,3 +2,4 @@
 - New: a "Most replayed" graph above the seek bar while you seek, like on the website. Over SponsorBlock segments it takes the segment's colour; it can be turned off in Settings
 - New: times written in comments and in the description (like 12:34) are highlighted and can be jumped to. OK on a comment with a time jumps there (or offers the jump and the replies), and a video without chapters lists the description's times instead. A jump into a SponsorBlock segment plays it instead of skipping it
 - New: the remote's Play button on a video's tile starts the video, as OK does
+- Fixed: engine B could not play a live stream that had just ended ("format has no initRange"). Until YouTube turns it into a normal video it is played from its live segments, from the start, with seeking

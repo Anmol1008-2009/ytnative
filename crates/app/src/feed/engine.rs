@@ -74,6 +74,10 @@ pub enum Transport {
     Direct,
     /// A live stream: `&sq=N` segments from the formats' URLs (see `source::run_live`).
     Live,
+    /// A live stream that has ended and is not processed into a video yet (`isPostLiveDvr`): its
+    /// formats have no byte ranges, only the same `&sq=N` segments, played as a video from the
+    /// start (or the saved position) to the last segment.
+    Recording,
     Sabr(yt_core::bootstrap::TvConfig),
 }
 
@@ -322,11 +326,11 @@ fn num(v: &Value) -> f64 {
     v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0.0)
 }
 
-pub fn run(sh: Arc<Shared>, plan: Plan) {
+pub fn run(sh: Arc<Shared>, mut plan: Plan) {
     let ctl = Arc::new(SourceCtl::default());
     let edge = Arc::new(AtomicI64::new(0));
     let mut start_ns = plan.start_ms as i64 * 1_000_000;
-    if matches!(plan.transport, Transport::Live) {
+    if matches!(plan.transport, Transport::Live | Transport::Recording) {
         // Start a little behind the newest segment, on the stream's own timeline. The head request
         // runs on a helper thread so that a stop (the main thread joins this one) is not held up
         // by a slow network; an abandoned request simply finishes in the background.
@@ -353,6 +357,17 @@ pub fn run(sh: Arc<Shared>, plan: Plan) {
             }
         };
         match head {
+            Some(Ok((_, head_ns))) if matches!(plan.transport, Transport::Recording) => {
+                // A recording ends with its last segment (the head marks that segment's start;
+                // YouTube's stated length can run past what the segments hold).
+                let seg_ms = plan.video_fmt["targetDurationSec"].as_f64().filter(|s| (0.1..=60.0).contains(s)).unwrap_or(5.0) * 1000.0;
+                plan.duration_ms = (head_ns / 1_000_000) as u64 + seg_ms as u64;
+                if start_ns >= plan.duration_ms as i64 * 1_000_000 - 2_000_000_000 {
+                    start_ns = 0;
+                }
+                sh.status.lock().unwrap().duration_ms = plan.duration_ms;
+                crate::log(&format!("feed: an ended live stream, played from its {} s of segments", plan.duration_ms / 1000));
+            }
             Some(Ok((_, head_ns))) => {
                 edge.store(head_ns, Relaxed);
                 start_ns = (head_ns - source::LIVE_DELAY_NS).max(0);
@@ -360,11 +375,13 @@ pub fn run(sh: Arc<Shared>, plan: Plan) {
             Some(Err(e)) => return fail(&sh, format!("live: {e:#}")),
             None => return fail(&sh, "live: the head request ended without an answer".into()),
         }
-        let mut s = sh.status.lock().unwrap();
-        s.live = true;
-        s.live_edge_ms = (edge.load(Relaxed) / 1_000_000) as u64;
-        s.position_ms = (start_ns / 1_000_000) as u64;
-        s.duration_ms = 0;
+        if matches!(plan.transport, Transport::Live) {
+            let mut s = sh.status.lock().unwrap();
+            s.live = true;
+            s.live_edge_ms = (edge.load(Relaxed) / 1_000_000) as u64;
+            s.position_ms = (start_ns / 1_000_000) as u64;
+            s.duration_ms = 0;
+        }
     }
     ctl.target_ns.store(start_ns, Release);
     ctl.playhead_ns.store(start_ns, Relaxed);
@@ -405,12 +422,13 @@ fn spawn_fetchers(plan: &Plan, video: &Arc<Lane>, audio: &Arc<Lane>, ctl: &Arc<S
                 spawn("feed-a", Box::new(move || source::run_ranged(af, ua, l, c, Kind::Audio, rf)));
             }
         }
-        Transport::Live => {
+        Transport::Live | Transport::Recording => {
+            let rec = matches!(plan.transport, Transport::Recording);
             let (f, ua, l, c, e) = (plan.video_fmt.clone(), plan.user_agent.clone(), video.clone(), ctl.clone(), edge.clone());
-            spawn("feed-lv", Box::new(move || source::run_live(f, ua, l, c, Kind::Video, e)));
+            spawn("feed-lv", Box::new(move || source::run_live(f, ua, l, c, Kind::Video, e, rec)));
             if let Some(af) = plan.audio_fmt.clone() {
                 let (ua, l, c, e) = (plan.user_agent.clone(), audio.clone(), ctl.clone(), Arc::new(AtomicI64::new(0)));
-                spawn("feed-la", Box::new(move || source::run_live(af, ua, l, c, Kind::Audio, e)));
+                spawn("feed-la", Box::new(move || source::run_live(af, ua, l, c, Kind::Audio, e, rec)));
             }
         }
         Transport::Sabr(tv) => {

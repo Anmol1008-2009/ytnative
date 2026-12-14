@@ -561,8 +561,9 @@ pub fn live_head(http: &reqwest::blocking::Client, url: &str, ua: &str) -> anyho
 /// (`ftyp moov emsg moof mdat`) on one continuous stream timeline, so each gets its own demuxer.
 /// A generation's target maps to a sequence number through the head (`x-head-seqnum` /
 /// `x-head-time-millis`); the whole DVR window back to sequence 0 is addressable. `edge` gets the
-/// head's stream time for the HUD.
-pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<SourceCtl>, kind: Kind, edge: Arc<AtomicI64>) {
+/// head's stream time for the HUD. `recording`: the stream has ended (an unprocessed recording),
+/// so the segment after the head is the end, not one still to come.
+pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<SourceCtl>, kind: Kind, edge: Arc<AtomicI64>, recording: bool) {
     use yt_core::demux::mp4::Mp4Demuxer;
     let http = match reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build() {
         Ok(h) => h,
@@ -650,7 +651,7 @@ pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<So
         if !status.is_success() || code == 204 {
             // Not published yet (ahead of the head), or the stream ended.
             let since = *idle_since.get_or_insert_with(std::time::Instant::now);
-            if seq > head && since.elapsed() > Duration::from_secs(60) {
+            if seq > head && (recording || since.elapsed() > Duration::from_secs(60)) {
                 crate::log(&format!("feed: live itag {itag}: no new segment for 60 s, treating as ended"));
                 lane.finish(gen);
                 ended = true;

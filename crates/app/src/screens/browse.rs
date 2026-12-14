@@ -201,7 +201,7 @@ fn nav_items(cx: &Cx<'_, YtHost>) -> Vec<NavItem> {
         .sections
         .iter()
         .filter_map(|k| Section::from_key(k))
-        .filter(|sec| sec.allowed(signed_in, s.child_mode))
+        .filter(|sec| sec.allowed(signed_in, s.child_mode, cx.views.store.kids))
         .map(NavItem::Section)
         .collect();
     if sections.is_empty() {
@@ -218,8 +218,12 @@ fn nav_items(cx: &Cx<'_, YtHost>) -> Vec<NavItem> {
         v.push(NavItem::Queue(queued));
     }
     v.extend(sections);
-    v.extend(s.pinned.iter().map(|(t, id, p)| NavItem::Pinned(t.clone(), id.clone(), p.clone())));
-    v.extend(cx.views.store.groups.iter().map(|(id, t)| NavItem::Group(id.clone(), t.clone())));
+    // A YouTube Kids profile: no pinned pages or channel groups (they load as signed out, not
+    // through YouTube Kids).
+    if !cx.views.store.kids {
+        v.extend(s.pinned.iter().map(|(t, id, p)| NavItem::Pinned(t.clone(), id.clone(), p.clone())));
+        v.extend(cx.views.store.groups.iter().map(|(id, t)| NavItem::Group(id.clone(), t.clone())));
+    }
     v.push(NavItem::Settings);
     v
 }
@@ -227,7 +231,7 @@ fn nav_items(cx: &Cx<'_, YtHost>) -> Vec<NavItem> {
 impl BrowseScreen {
     pub fn new(entry: EntryId, cx: &Cx<'_, YtHost>) -> Self {
         let store = &cx.views.store;
-        let section = Section::boot(&store.settings.boot_section, &store.settings, store.signed_in);
+        let section = Section::boot(&store.settings.boot_section, &store.settings, store.signed_in, store.kids);
         BrowseScreen {
             entry,
             nav: VList { entry, group: G_NAV, base: NAV_BASE, rect: Rect::new(24.0, 150.0, 340.0, 860.0), row_h: 68.0, text_size: 30 },
@@ -342,7 +346,7 @@ impl BrowseScreen {
             }
         }
         let store = &cx.views.store;
-        let to = Section::boot(self.section.key(), &store.settings, store.signed_in);
+        let to = Section::boot(self.section.key(), &store.settings, store.signed_in, store.kids);
         if to != self.section {
             self.switch(to, cx, fx);
         }

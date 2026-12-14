@@ -126,6 +126,11 @@ impl FeedScreen {
     /// The buttons under the title, left to right: Subscribe and the sort chips on a channel's
     /// page, Play all and Shuffle on a playlist's (once it has videos).
     fn buttons(&self, cx: &Cx<'_, YtHost>) -> Vec<(u32, Rect)> {
+        // A YouTube Kids profile: neither subscribing nor the sorted lists (asked of the web
+        // client, which would show it every video of the channel).
+        if self.channel().is_some() && cx.views.store.kids {
+            return Vec::new();
+        }
         if self.channel().is_some() {
             let mut v = vec![(SUB_BTN, SUB_RECT), (HOME_BTN, HOME_RECT)];
             v.extend((0..SORT_RECTS.len()).map(|i| (SORT_BASE + i as u32, SORT_RECTS[i])));
@@ -484,7 +489,7 @@ impl Screen<YtHost> for FeedScreen {
             ui::icon::draw(p, icon, Rect::new(x, r.y + 12.0, 26.0, 26.0), ink, icon == ui::icon::Kind::Play);
             ui::text(p, label, x + 38.0, r.y + 10.0, 26, ink, ui::ALIGN_LEFT, true);
         }
-        if let Some(ch) = self.channel() {
+        if let Some(ch) = self.channel().filter(|_| !cx.views.store.kids) {
             let sub = cx.views.store.subscribed.get(ch).copied();
             let focused = cx.focus.current.is_some_and(|k| k.elem == SUB_BTN);
             let (label, bg) = match sub {

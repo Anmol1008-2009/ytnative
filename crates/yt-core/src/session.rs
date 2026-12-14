@@ -16,6 +16,8 @@ pub struct Session {
     pub(crate) account: Option<String>,
     /// Brand-account page id, sent as `X-Goog-PageId`.
     pub(crate) page_id: Option<String>,
+    /// A YouTube Kids profile's persona id: its own token and the Kids TV client.
+    pub(crate) persona: Option<String>,
 }
 
 /// Well-known TV browse ids.
@@ -42,11 +44,26 @@ impl Session {
             }
         }
         let page_id = acct.as_ref().and_then(|a| a.page_id.clone());
-        Ok(Session { http, cfg, token: acct.map(|a| a.token), account: None, page_id })
+        let persona = acct.as_ref().and_then(|a| a.persona_id.clone());
+        Ok(Session { http, cfg, token: acct.map(|a| a.token), account: None, page_id, persona })
     }
 
     pub fn signed_in(&self) -> bool {
         self.token.is_some()
+    }
+
+    /// A YouTube Kids profile is signed in.
+    pub fn is_kids(&self) -> bool {
+        self.token.is_some() && self.persona.is_some()
+    }
+
+    /// The TV client for this session's account: the Kids one for a kids profile.
+    pub(crate) fn tv_client(&self) -> Client {
+        if self.is_kids() {
+            Client::TvKids
+        } else {
+            Client::Tv
+        }
     }
 
     pub(crate) fn api(&self) -> Api<'_> {
@@ -58,16 +75,21 @@ impl Session {
         if self.token.is_some() {
             let a = crate::accounts::resolve(&self.http, self.account.as_deref())?;
             self.page_id = a.as_ref().and_then(|a| a.page_id.clone());
+            self.persona = a.as_ref().and_then(|a| a.persona_id.clone());
             self.token = a.map(|a| a.token);
         }
-        Ok(self.token.as_ref().map(|t| t.access_token.clone()))
+        let Some(t) = &self.token else { return Ok(None) };
+        match &self.persona {
+            Some(p) => crate::accounts::kids_token(&self.http, &t.access_token, p).map(Some),
+            None => Ok(Some(t.access_token.clone())),
+        }
     }
 
     pub fn raw(&mut self, endpoint: &str, body: Value) -> Result<Value> {
         let bearer = self.bearer()?;
         let page = self.page_id.clone();
         let headers: Vec<(&str, &str)> = page.iter().map(|p| ("X-Goog-PageId", p.as_str())).collect();
-        self.api().call_with(Client::Tv, endpoint, body, bearer.as_deref(), &headers)
+        self.api().call_with(self.tv_client(), endpoint, body, bearer.as_deref(), &headers)
     }
 
     pub fn browse(&mut self, browse_id: &str, params: Option<&str>) -> Result<Page> {
@@ -186,7 +208,9 @@ impl Session {
 
     /// Resolves playable streams (client ring) for a video.
     pub fn resolve(&mut self, video_id: &str) -> Result<crate::streams::Resolved> {
-        let bearer = self.bearer()?;
+        // A kids profile's token is refused by the clients that give streams: its videos are
+        // resolved as signed out (they are ordinary videos).
+        let bearer = if self.is_kids() { None } else { self.bearer()? };
         crate::streams::resolve_as(&self.api(), video_id, bearer.as_deref(), self.page_id.as_deref())
     }
 

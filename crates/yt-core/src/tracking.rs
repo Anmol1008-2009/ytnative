@@ -252,8 +252,14 @@ impl Session {
         let bearer = self.bearer()?;
         let page = self.page_id.clone();
         let headers: Vec<(&str, &str)> = page.iter().map(|p| ("X-Goog-PageId", p.as_str())).collect();
-        let pr = self.api().call_with(crate::innertube::Client::Profile(profile), "player", body, bearer.as_deref(), &headers)?;
-        Tracking::from_player(video_id, &pr, &profile.version(&self.cfg))
+        // A kids profile: the Kids TV client, with the timestamp too.
+        let (client, version) = if self.is_kids() {
+            (crate::innertube::Client::TvKids, self.cfg.tv_client_version.clone())
+        } else {
+            (crate::innertube::Client::Profile(profile), profile.version(&self.cfg))
+        };
+        let pr = self.api().call_with(client, "player", body, bearer.as_deref(), &headers)?;
+        Tracking::from_player(video_id, &pr, &version)
             .with_context(|| format!("none from the signed-in TV client either ({})", status_line(&pr)))
     }
 

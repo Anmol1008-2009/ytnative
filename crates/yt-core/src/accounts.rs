@@ -31,6 +31,10 @@ pub struct Account {
     /// Brand account: page id sent as `X-Goog-PageId`. None for the Google account's own channel.
     #[serde(default)]
     pub page_id: Option<String>,
+    /// A YouTube Kids profile of the sign-in (its obfuscated Gaia id): `token` is the parent's,
+    /// exchanged for the profile's own token on use ([`kids_token`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona_id: Option<String>,
     pub token: Token,
     /// Optional local lock ("account password"): `pbkdf2-sha256$<iters>$<salt hex>$<hash hex>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +42,11 @@ pub struct Account {
 }
 
 impl Account {
+    /// A YouTube Kids profile.
+    pub fn is_kids(&self) -> bool {
+        self.persona_id.is_some()
+    }
+
     pub fn has_password(&self) -> bool {
         self.password.is_some()
     }
@@ -57,6 +66,9 @@ impl Account {
 pub struct Store {
     pub current: Option<String>,
     pub accounts: Vec<Account>,
+    /// Kids profiles removed by hand: [`sync_kids`] does not bring them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_kids: Vec<String>,
 }
 
 /// One entry of `account/accounts_list`.
@@ -68,6 +80,9 @@ pub struct Identity {
     pub email: Option<String>,
     pub avatar: Option<String>,
     pub page_id: Option<String>,
+    /// A YouTube Kids profile (`personaIdToken.personaId`).
+    #[serde(default)]
+    pub persona_id: Option<String>,
     pub selected: bool,
     pub has_channel: bool,
     pub disabled: bool,
@@ -137,6 +152,7 @@ impl Store {
                 email: None,
                 avatar: None,
                 page_id: None,
+                persona_id: None,
                 token,
                 password: None,
             });
@@ -197,6 +213,21 @@ impl Store {
     /// Removes an account (locally: the token is not revoked). If it was the current one, the first
     /// remaining one without a password becomes current, or none (signed out) when all have one.
     pub fn remove(&mut self, id: &str) -> bool {
+        let Some(gone) = self.get(id).cloned() else { return false };
+        match &gone.persona_id {
+            Some(p) => {
+                if !self.removed_kids.contains(p) {
+                    self.removed_kids.push(p.clone());
+                }
+            }
+            // The last identity of a sign-in takes its kids profiles along (they use its token).
+            None => {
+                let refresh = &gone.token.refresh_token;
+                if !self.accounts.iter().any(|a| a.id != id && a.persona_id.is_none() && &a.token.refresh_token == refresh) {
+                    self.accounts.retain(|a| !(a.persona_id.is_some() && &a.token.refresh_token == refresh));
+                }
+            }
+        }
         let before = self.accounts.len();
         self.accounts.retain(|a| a.id != id);
         if self.current.as_deref() == Some(id) || self.current.as_deref().is_some_and(|c| self.get(c).is_none()) {
@@ -333,6 +364,7 @@ pub fn save_token(t: &Token) -> Result<()> {
             email: None,
             avatar: None,
             page_id: None,
+            persona_id: None,
             token: t.clone(),
             password: None,
         });
@@ -341,7 +373,7 @@ pub fn save_token(t: &Token) -> Result<()> {
 }
 
 pub fn accounts_list_body() -> Value {
-    json!({ "accountReadMask": { "returnOwner": true, "returnBrandAccounts": true, "returnPersonaAccounts": false } })
+    json!({ "accountReadMask": { "returnOwner": true, "returnBrandAccounts": true, "returnPersonaAccounts": true } })
 }
 
 /// Parses an `account/accounts_list` response.
@@ -356,6 +388,7 @@ pub fn parse_accounts_list(r: &Value) -> Vec<Identity> {
                 tokens.and_then(|ts| ts.iter().find_map(|t| t[k][f].as_str())).map(str::to_string)
             };
             let page_id = tok("pageIdToken", "pageId");
+            let persona_id = tok("personaIdToken", "personaId");
             let gaia = tok("accountStateToken", "obfuscatedGaiaId");
             let datasync = tok("datasyncIdToken", "datasyncIdToken")
                 .map(|d| d.split("||").find(|p| !p.is_empty()).unwrap_or("").to_string())
@@ -364,6 +397,7 @@ pub fn parse_accounts_list(r: &Value) -> Vec<Identity> {
             let handle = text(&a["channelHandle"]);
             let id = page_id
                 .clone()
+                .or(persona_id.clone())
                 .or(gaia)
                 .or(datasync)
                 .or(handle.clone())
@@ -379,6 +413,7 @@ pub fn parse_accounts_list(r: &Value) -> Vec<Identity> {
                     .and_then(|t| t["url"].as_str())
                     .map(str::to_string),
                 page_id,
+                persona_id,
                 selected: a["isSelected"].as_bool().unwrap_or(false),
                 has_channel: a["hasChannel"].as_bool().unwrap_or(false),
                 disabled: a["isDisabled"].as_bool().unwrap_or(false),
@@ -415,6 +450,7 @@ fn account_from(i: &Identity, token: Token) -> Account {
         email: i.email.clone(),
         avatar: i.avatar.clone(),
         page_id: i.page_id.clone(),
+        persona_id: i.persona_id.clone(),
         token,
         password: None,
     }
@@ -428,6 +464,9 @@ pub fn add(http: &reqwest::blocking::Client, cfg: &TvConfig, token: Token) -> Re
     let mut s = Store::load()?;
     // Drop a placeholder entry for the same token (e.g. a migrated token.json).
     let local = local_id(&token);
+    let ids: Vec<Identity> = ids.into_iter().filter(|i| i.persona_id.is_none()).collect();
+    // A fresh sign-in brings back the kids profiles removed by hand before.
+    s.removed_kids.clear();
     let a = match ids.iter().find(|i| i.selected).or(ids.first()) {
         Some(i) => {
             s.remove(&local);
@@ -440,6 +479,7 @@ pub fn add(http: &reqwest::blocking::Client, cfg: &TvConfig, token: Token) -> Re
             email: None,
             avatar: None,
             page_id: None,
+            persona_id: None,
             token,
             password: None,
         },
@@ -467,7 +507,13 @@ pub fn fill_profile(http: &reqwest::blocking::Client, cfg: &TvConfig, id: &str) 
     let ids = identities(http, cfg, &a.token)?;
     let i = match &a.page_id {
         Some(p) => ids.iter().find(|i| i.page_id.as_deref() == Some(p)),
-        None => ids.iter().find(|i| i.page_id.is_none() && i.selected).or(ids.iter().find(|i| i.page_id.is_none())),
+        None => match &a.persona_id {
+            Some(p) => ids.iter().find(|i| i.persona_id.as_deref() == Some(p)),
+            None => {
+                let own = |i: &&Identity| i.page_id.is_none() && i.persona_id.is_none();
+                ids.iter().filter(own).find(|i| i.selected).or(ids.iter().find(own))
+            }
+        },
     }
     .context("account not in accounts_list")?;
     let _g = lock();
@@ -488,6 +534,118 @@ pub fn fill_profile(http: &reqwest::blocking::Client, cfg: &TvConfig, id: &str) 
     }
     s.save()?;
     Ok(new)
+}
+
+// ---------- YouTube Kids profiles ----------
+
+/// Adds the YouTube Kids profiles of every stored sign-in as accounts of their own (as the
+/// YouTube app's account picker lists them), updates their names and pictures, and drops the
+/// ones YouTube no longer lists. A kids profile removed by hand stays away. Never changes the
+/// current account unless it was a profile that went away. True when the list changed.
+pub fn sync_kids(http: &reqwest::blocking::Client, cfg: &TvConfig) -> Result<bool> {
+    // One account per sign-in (the identities share the refresh token).
+    let owners: Vec<String> = {
+        let _g = lock();
+        let s = Store::load()?;
+        let mut seen = Vec::new();
+        s.accounts
+            .iter()
+            .filter(|a| a.persona_id.is_none() && !a.token.refresh_token.is_empty())
+            .filter(|a| {
+                let new = !seen.contains(&a.token.refresh_token);
+                seen.push(a.token.refresh_token.clone());
+                new
+            })
+            .map(|a| a.id.clone())
+            .collect()
+    };
+    let mut changed = false;
+    for owner in owners {
+        let Some(a) = resolve(http, Some(&owner))? else { continue };
+        let kids: Vec<Identity> = match identities(http, cfg, &a.token) {
+            Ok(ids) => ids.into_iter().filter(|i| i.persona_id.is_some()).collect(),
+            Err(e) => {
+                eprintln!("[accounts] kids profiles: {e:#}");
+                continue;
+            }
+        };
+        let _g = lock();
+        let mut s = Store::load()?;
+        let before = s.clone();
+        let refresh = a.token.refresh_token.clone();
+        // Profiles YouTube no longer lists for this sign-in.
+        let gone: Vec<String> = s
+            .accounts
+            .iter()
+            .filter(|x| x.persona_id.is_some() && x.token.refresh_token == refresh)
+            .filter(|x| !kids.iter().any(|k| k.persona_id == x.persona_id))
+            // The profile in use stays until another is picked: the TV does not turn into the
+            // parent's account on its own.
+            .filter(|x| s.current.as_deref() != Some(x.id.as_str()))
+            .map(|x| x.id.clone())
+            .collect();
+        for id in gone {
+            s.accounts.retain(|x| x.id != id);
+        }
+        let token = s.accounts.iter().find(|x| x.token.refresh_token == refresh).map(|x| x.token.clone()).unwrap_or(a.token.clone());
+        for k in &kids {
+            let pid = k.persona_id.clone().unwrap_or_default();
+            if s.removed_kids.contains(&pid) {
+                continue;
+            }
+            let mut new = account_from(k, token.clone());
+            match s.get_mut(&new.id) {
+                Some(old) => {
+                    new.password = old.password.take();
+                    *old = new;
+                }
+                None => s.accounts.push(new),
+            }
+        }
+        if s != before {
+            s.save()?;
+            // What the account list shows: the profiles and their names (a picture's URL can
+            // differ from one answer to the next).
+            let shown = |st: &Store| st.accounts.iter().map(|a| (a.id.clone(), a.name.clone())).collect::<Vec<_>>();
+            changed |= shown(&s) != shown(&before);
+        }
+    }
+    Ok(changed)
+}
+
+/// A kids profile's own access tokens, by persona id: (token, valid until).
+static KIDS_TOKENS: std::sync::Mutex<Vec<(String, String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// The access token of kids profile `persona_id`, from the parent sign-in's access token (what
+/// the YouTube TV app does: `youtubetoken-pa.googleapis.com/v1:getkidstoken`). Kept until a few
+/// minutes before it expires (an hour).
+pub fn kids_token(http: &reqwest::blocking::Client, parent_access: &str, persona_id: &str) -> Result<String> {
+    let now = std::time::Instant::now();
+    {
+        let mut v = KIDS_TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+        v.retain(|(_, _, until)| *until > now);
+        if let Some((_, t, _)) = v.iter().find(|(p, _, _)| p == persona_id) {
+            return Ok(t.clone());
+        }
+    }
+    let resp = http
+        .post("https://youtubetoken-pa.googleapis.com/v1:getkidstoken")
+        .header("Content-Type", "application/json")
+        .header("Authorization", format!("OAuth {parent_access}"))
+        .body(json!({ "obfuscatedPersonaGaiaId": persona_id }).to_string())
+        .send()?;
+    let status = resp.status();
+    let r: Value = resp.json().unwrap_or(Value::Null);
+    if !status.is_success() {
+        bail!("kids token -> HTTP {status}: {}", r["error"]["message"]);
+    }
+    let token = r["accessToken"].as_str().context("kids token: no accessToken")?.to_string();
+    let secs = r["expiresIn"].as_str().and_then(|s| s.parse().ok()).or(r["expiresIn"].as_u64()).unwrap_or(3600);
+    let until = now + std::time::Duration::from_secs(secs.saturating_sub(300).max(60));
+    let mut v = KIDS_TOKENS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|(p, _, _)| p != persona_id);
+    v.push((persona_id.to_string(), token.clone(), until));
+    Ok(token)
 }
 
 // ---------- password hashing ----------
@@ -542,6 +700,7 @@ impl Session {
         let a = resolve(&s.http, Some(id))?.with_context(|| format!("no account {id}"))?;
         s.account = Some(a.id);
         s.page_id = a.page_id;
+        s.persona = a.persona_id;
         s.token = Some(a.token);
         Ok(s)
     }
@@ -566,14 +725,17 @@ impl Session {
             self.account = Some(a.id);
         }
         self.page_id = a.page_id;
+        self.persona = a.persona_id;
         self.token = Some(a.token);
         Ok(())
     }
 
     /// Identities of this session's sign-in (`account/accounts_list`).
     pub fn identities(&mut self) -> Result<Vec<Identity>> {
-        // Ask without a page id so the whole list comes back.
-        let bearer = self.bearer()?.context("not signed in")?;
+        // Ask without a page id so the whole list comes back, with the sign-in's own token (a
+        // kids profile's is refused).
+        self.bearer()?;
+        let bearer = self.token.as_ref().map(|t| t.access_token.clone()).context("not signed in")?;
         let api = Api { http: &self.http, cfg: &self.cfg };
         let r = api.call(Client::Tv, "account/accounts_list", accounts_list_body(), Some(&bearer))?;
         Ok(parse_accounts_list(&r))
@@ -629,9 +791,46 @@ mod tests {
             email: None,
             avatar: None,
             page_id: None,
+            persona_id: None,
             token: tok(r),
             password: None,
         }
+    }
+
+    /// Live, read-only on YouTube: the kids profiles of the test sign-in become accounts (in a
+    /// temporary copy of its accounts file), and a kids profile's session opens its home, its
+    /// history and a video page, gets tracking URLs and resolves the video (signed out).
+    #[test]
+    #[ignore]
+    fn live_kids_profiles() {
+        let src = std::env::var("YTNATIVE_TEST_DATA_DIR").unwrap_or_else(|_| "C:/Download/prog/ytnative".into());
+        let d = crate::fsutil::temp_dir("kids-live");
+        std::fs::copy(std::path::Path::new(&src).join("accounts.json"), d.join("accounts.json")).unwrap();
+        crate::paths::set_data_dir(d.clone());
+        let http = crate::net::builder().timeout(std::time::Duration::from_secs(30)).build().unwrap();
+        let cfg = crate::bootstrap::fetch(&http).unwrap();
+        sync_kids(&http, &cfg).unwrap();
+        assert!(!sync_kids(&http, &cfg).unwrap(), "nothing new the second time");
+        let kids: Vec<Account> = list().unwrap().into_iter().filter(|a| a.is_kids()).collect();
+        if kids.is_empty() {
+            eprintln!("skipping: the test sign-in has no kids profiles");
+            return;
+        }
+        let mut s = Session::with_account(&kids[0].id).unwrap();
+        assert!(s.is_kids());
+        let home = s.home().unwrap();
+        assert!(home.item_count() > 0, "the profile's own home");
+        assert!(s.history().is_ok());
+        let vid = home.shelves.iter().flat_map(|sh| sh.items.iter()).find(|i| i.kind == crate::model::ItemKind::Video).unwrap().id.clone();
+        let w = s.watch(&vid, None).unwrap();
+        assert!(s.browse(&w.channel_id, None).unwrap().item_count() > 0, "the channel as YouTube Kids shows it");
+        assert!(s.tracking_for(&vid).is_ok(), "history reporting");
+        assert!(s.resolve(&vid).is_ok());
+        // Removed by hand: not brought back.
+        remove(&kids[0].id).unwrap();
+        assert!(!sync_kids(&http, &cfg).unwrap());
+        assert!(list().unwrap().iter().all(|a| a.id != kids[0].id));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -659,6 +858,32 @@ mod tests {
         assert!(!s.remove("a"));
         let js = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Store>(&js).unwrap(), s);
+    }
+
+    #[test]
+    fn a_kids_profile_removed_by_hand_is_remembered() {
+        let mut s = Store::default();
+        s.upsert(acct("me", "r"));
+        s.upsert(Account { persona_id: Some("k1".into()), ..acct("k1", "r") });
+        assert!(s.get("k1").unwrap().is_kids());
+        assert!(s.remove("k1"));
+        assert_eq!(s.removed_kids, vec!["k1".to_string()]);
+        assert!(s.remove("me"));
+        assert_eq!(s.removed_kids, vec!["k1".to_string()], "only kids profiles are remembered");
+        // The last identity of a sign-in takes its kids profiles along; another sign-in's stay.
+        s.upsert(acct("me", "r"));
+        s.upsert(acct("brand", "r"));
+        s.upsert(Account { persona_id: Some("k2".into()), ..acct("k2", "r") });
+        s.upsert(Account { persona_id: Some("k3".into()), ..acct("k3", "other") });
+        assert!(s.remove("me"));
+        assert!(s.get("k2").is_some(), "the brand account still holds the sign-in");
+        assert!(s.remove("brand"));
+        assert!(s.get("k2").is_none());
+        assert!(s.get("k3").is_some());
+        assert_eq!(s.removed_kids, vec!["k1".to_string()]);
+        // Files without the field still read.
+        let old: Store = serde_json::from_str(r#"{"current":null,"accounts":[]}"#).unwrap();
+        assert!(old.removed_kids.is_empty());
     }
 
     #[test]
@@ -739,10 +964,18 @@ mod tests {
             {"accountItem":{"accountName":{"simpleText":"Me"},"accountByline":{"simpleText":"me@example.com"},
               "channelHandle":{"simpleText":"@me"},"hasChannel":true,"isSelected":true,
               "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
-                {"accountStateToken":{"obfuscatedGaiaId":"222"}},{"datasyncIdToken":{"datasyncIdToken":"222||"}}]}}}}
+                {"accountStateToken":{"obfuscatedGaiaId":"222"}},{"datasyncIdToken":{"datasyncIdToken":"222||"}}]}}}},
+            {"accountItem":{"accountName":{"simpleText":"Kid"},"hasChannel":false,"isSelected":false,
+              "serviceEndpoint":{"selectActiveIdentityEndpoint":{"supportedTokens":[
+                {"accountStateToken":{"obfuscatedGaiaId":"333"}},{"personaIdToken":{"ownerId":"222","personaId":"333"}}]}}}}
         ]}}]}}]});
         let ids = parse_accounts_list(&r);
-        assert_eq!(ids.len(), 2);
+        assert_eq!(ids.len(), 3);
+        // A YouTube Kids profile.
+        assert_eq!(ids[2].id, "333");
+        assert_eq!(ids[2].persona_id.as_deref(), Some("333"));
+        assert_eq!(ids[2].page_id, None);
+        assert!(ids[0].persona_id.is_none() && ids[1].persona_id.is_none());
         assert_eq!(ids[0].id, "111");
         assert_eq!(ids[0].page_id.as_deref(), Some("111"));
         assert_eq!(ids[0].avatar.as_deref(), Some("https://x/a.jpg"));

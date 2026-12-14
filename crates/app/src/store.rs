@@ -112,17 +112,24 @@ impl Section {
         self == Section::Notifications
     }
 
-    /// The section can be in the sidebar for this viewer (signed in or not, child mode or not).
-    pub fn allowed(self, signed_in: bool, child_mode: bool) -> bool {
-        (signed_in || !self.needs_account()) && !(child_mode && self.hidden_in_child_mode())
+    /// What a YouTube Kids profile can open: its home, the channels it follows, its history and
+    /// YouTube Kids' own home (the others answer "invalid argument" or nothing).
+    pub fn for_kids(self) -> bool {
+        matches!(self, Section::Home | Section::Subscriptions | Section::Channels | Section::History | Section::Kids)
+    }
+
+    /// The section can be in the sidebar for this viewer (signed in or not, child mode or not, a
+    /// YouTube Kids profile or not).
+    pub fn allowed(self, signed_in: bool, child_mode: bool, kids: bool) -> bool {
+        (signed_in || !self.needs_account()) && !(child_mode && self.hidden_in_child_mode()) && (!kids || self.for_kids())
     }
 
     /// The section to open at start (the "Start in" choice): Home in place of a section the
     /// viewer cannot have now. Notifications also has to be turned on in the sidebar: an inbox
     /// the viewer took out of it is not opened on its own.
-    pub fn boot(key: &str, s: &crate::settings::Settings, signed_in: bool) -> Section {
+    pub fn boot(key: &str, s: &crate::settings::Settings, signed_in: bool, kids: bool) -> Section {
         match Section::from_key(key) {
-            Some(sec) if sec.allowed(signed_in, s.child_mode) && (!sec.needs_account() || s.sections.iter().any(|k| k == sec.key())) => sec,
+            Some(sec) if sec.allowed(signed_in, s.child_mode, kids) && (!sec.needs_account() || s.sections.iter().any(|k| k == sec.key())) => sec,
             _ => Section::Home,
         }
     }
@@ -343,6 +350,8 @@ pub struct AccountRow {
     pub id: String,
     pub name: String,
     pub current: bool,
+    /// A YouTube Kids profile.
+    pub kids: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -415,6 +424,9 @@ pub struct Store {
     pub settings: Settings,
     pub account: Option<String>,
     pub signed_in: bool,
+    /// The account in use is a YouTube Kids profile: what it cannot have (Library, the topic
+    /// sections, subscribing, playlists, ...) is left out.
+    pub kids: bool,
     pub toast: Option<(String, u32)>,
     /// The sleep timer, while it runs ([`SleepTimer`]).
     pub sleep: Option<SleepTimer>,
@@ -424,6 +436,12 @@ pub struct Store {
 }
 
 impl Store {
+    /// Signed in with a full account (not a YouTube Kids profile): subscribing, rating,
+    /// playlists, the bell.
+    pub fn full_account(&self) -> bool {
+        self.signed_in && !self.kids
+    }
+
     pub fn new(settings: Settings) -> Store {
         Store { settings, next_elem: 1, ..Default::default() }
     }
@@ -1451,10 +1469,15 @@ mod tests {
     #[test]
     fn notifications_section_availability() {
         use super::Section;
-        assert!(Section::Notifications.allowed(true, false));
-        assert!(!Section::Notifications.allowed(false, false), "signed out");
-        assert!(!Section::Notifications.allowed(true, true), "child mode");
-        assert!(Section::Home.allowed(false, true));
+        assert!(Section::Notifications.allowed(true, false, false));
+        assert!(!Section::Notifications.allowed(false, false, false), "signed out");
+        assert!(!Section::Notifications.allowed(true, true, false), "child mode");
+        assert!(Section::Home.allowed(false, true, false));
+        // A YouTube Kids profile: what it can open only.
+        assert!(!Section::Notifications.allowed(true, false, true));
+        assert!(!Section::Library.allowed(true, false, true));
+        assert!(!Section::Music.allowed(true, false, true));
+        assert!(Section::Home.allowed(true, false, true) && Section::History.allowed(true, false, true));
     }
 
     #[test]
@@ -1463,15 +1486,16 @@ mod tests {
         let mut s = crate::settings::Settings::default();
         s.sections.retain(|k| k != "notifications");
         s.sections.push("notifications".into());
-        assert_eq!(Section::boot("notifications", &s, true), Section::Notifications);
-        assert_eq!(Section::boot("notifications", &s, false), Section::Home, "signed out");
+        assert_eq!(Section::boot("notifications", &s, true, false), Section::Notifications);
+        assert_eq!(Section::boot("notifications", &s, false, false), Section::Home, "signed out");
         s.child_mode = true;
-        assert_eq!(Section::boot("notifications", &s, true), Section::Home, "child mode");
+        assert_eq!(Section::boot("notifications", &s, true, false), Section::Home, "child mode");
         s.child_mode = false;
         s.sections.retain(|k| k != "notifications");
-        assert_eq!(Section::boot("notifications", &s, true), Section::Home, "turned off");
+        assert_eq!(Section::boot("notifications", &s, true, false), Section::Home, "turned off");
         // Other sections open as before, in the sidebar or not.
-        assert_eq!(Section::boot("music", &s, false), Section::Music);
-        assert_eq!(Section::boot("nonsense", &s, true), Section::Home);
+        assert_eq!(Section::boot("music", &s, false, false), Section::Music);
+        assert_eq!(Section::boot("nonsense", &s, true, false), Section::Home);
+        assert_eq!(Section::boot("music", &s, true, true), Section::Home, "a kids profile");
     }
 }

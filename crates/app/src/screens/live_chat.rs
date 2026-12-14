@@ -57,7 +57,7 @@ pub fn available(cx: &Cx<'_, YtHost>) -> Option<(String, Option<String>)> {
     // Only engine B tells a live stream from its playback; on the system player the card it was
     // opened from does.
     let live = st.live || cx.views.store.card_is_live(&st.video_id);
-    if !s.live_chat || s.child_mode || !live || st.video_id.is_empty() {
+    if !s.live_chat || s.child_mode || cx.views.store.kids || !live || st.video_id.is_empty() {
         return None;
     }
     let token = st.extras.watch.as_ref().filter(|w| w.video_id == st.video_id).and_then(|w| w.live_chat_continuation.clone());

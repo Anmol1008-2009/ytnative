@@ -47,6 +47,9 @@ pub enum Client {
     /// The desktop web client: only for what the TV client does not serve (a channel's videos
     /// list sorted by newest / popular / oldest, `crate::channel_videos`). Never used for media.
     Web,
+    /// The TV client of a YouTube Kids profile (`TVHTML5_FOR_KIDS`): a kids profile's token is
+    /// refused by `TVHTML5` ("kids only"), this one serves the profile's own home and search.
+    TvKids,
     Profile(&'static ClientProfile),
 }
 
@@ -58,6 +61,7 @@ impl std::fmt::Debug for Client {
             Client::AndroidVr => f.write_str("AndroidVr"),
             Client::Ios => f.write_str("Ios"),
             Client::Web => f.write_str("Web"),
+            Client::TvKids => f.write_str("TvKids"),
             Client::Profile(p) => write!(f, "Profile({})", p.key),
         }
     }
@@ -69,13 +73,16 @@ const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleW
 /// The desktop web client's identity, for the channel videos lists (`channel_videos`). The version
 /// only has to be one YouTube accepts; the context is a plain browser one.
 const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+/// `X-YouTube-Client-Name` of `TVHTML5_FOR_KIDS`: its name, which YouTube accepts (its numeric
+/// id is not known here; the TV app itself sends the header only behind a flag).
+const KIDS_CLIENT_ID: &str = "TVHTML5_FOR_KIDS";
 const WEB_VERSION: &str = "2.20241201.00.00";
 
 impl Client {
     pub fn user_agent(self) -> &'static str {
         match self {
             Client::VisionOs => VISIONOS_UA,
-            Client::Tv => TV_UA,
+            Client::Tv | Client::TvKids => TV_UA,
             Client::AndroidVr => ANDROID_VR_UA,
             Client::Ios => IOS_UA,
             Client::Web => WEB_UA,
@@ -104,6 +111,14 @@ impl Client {
                     "userAgent": TV_UA, "hl": "en", "gl": "US", "visitorData": visitor,
                 }),
                 "7",
+                cfg.tv_client_version.clone(),
+            ),
+            Client::TvKids => (
+                json!({
+                    "clientName": "TVHTML5_FOR_KIDS", "clientVersion": cfg.tv_client_version,
+                    "userAgent": TV_UA, "hl": "en", "gl": "US", "visitorData": visitor,
+                }),
+                KIDS_CLIENT_ID,
                 cfg.tv_client_version.clone(),
             ),
             Client::AndroidVr => (

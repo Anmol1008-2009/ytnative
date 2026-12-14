@@ -298,12 +298,18 @@ fn yt_style(cx: &Cx<'_, YtHost>) -> bool {
     cx.views.store.settings.player_style == PlayerStyle::YouTube
 }
 
+/// A button a YouTube Kids profile has no use for: rating, subscribing, saving to a playlist
+/// and comments (YouTube Kids has none of them).
+fn kids_off(cx: &Cx<'_, YtHost>, i: usize) -> bool {
+    cx.views.store.kids && matches!(i, OSD_LIKE | OSD_DISLIKE | OSD_SUBSCRIBE | OSD_SAVE | OSD_COMMENTS)
+}
+
 /// YouTube style: its one row of controls, left to right (the OSD ids they act as).
 fn yt_order(cx: &Cx<'_, YtHost>) -> Vec<usize> {
     let child = cx.views.store.settings.child_mode;
     [OSD_CHANNEL, OSD_INFO, OSD_SUBSCRIBE, OSD_PREV, OSD_PLAY, OSD_NEXT, OSD_LIKE, OSD_DISLIKE, OSD_COMMENTS, OSD_SAVE, OSD_CC, OSD_OPTIONS]
         .into_iter()
-        .filter(|&i| !(child && i == OSD_COMMENTS))
+        .filter(|&i| !(child && i == OSD_COMMENTS) && !kids_off(cx, i))
         .collect()
 }
 
@@ -551,6 +557,9 @@ impl PlayerScreen {
     }
 
     fn press_osd_inner(&mut self, i: usize, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) {
+        if kids_off(cx, i) {
+            return;
+        }
         let st = cx.views.player;
         let pause_if_playing = |fx: &mut Effects<'_, YtHost>| {
             if st.phase == Phase::Playing {
@@ -1647,7 +1656,8 @@ impl Screen<YtHost> for PlayerScreen {
                 let hot = self.pointer.is_some_and(|(x, y)| b.contains(x, y)) || self.osd_sel == Some(i);
                 let off = (i == OSD_CHAPTERS && !chapters)
                     || (i == OSD_SEARCH && s.child_mode)
-                    || (i == OSD_COMMENTS && (s.child_mode || no_comments(cx)));
+                    || (i == OSD_COMMENTS && (s.child_mode || no_comments(cx)))
+                    || kids_off(cx, i);
                 let on = match i {
                     OSD_CC => s.subtitles,
                     OSD_LIKE => liked,
@@ -1967,7 +1977,8 @@ impl PlayerScreen {
             r.w
         };
         x += pill(self, OSD_INFO, x, crate::i18n::tr("Description")) + 14.0;
-        if subscribed {
+        if kids_off(cx, OSD_SUBSCRIBE) {
+        } else if subscribed {
             round(self, OSD_SUBSCRIBE, Rect::new(x, cy - B / 2.0, B, B), Kind::Bell, false, true);
         } else {
             pill(self, OSD_SUBSCRIBE, x, crate::i18n::tr("Subscribe"));
@@ -1989,7 +2000,7 @@ impl PlayerScreen {
             (OSD_SAVE, Kind::ListPlus, in_playlist(cx)),
         ]
         .into_iter()
-        .filter(|(i, _, _)| !(child && *i == OSD_COMMENTS))
+        .filter(|(i, _, _)| !(child && *i == OSD_COMMENTS) && !kids_off(cx, *i))
         .collect();
         let group_b = [(OSD_CC, Kind::Cc, false), (OSD_OPTIONS, Kind::Gear, false)];
         const PAD: f32 = 4.0;

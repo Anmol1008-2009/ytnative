@@ -473,6 +473,8 @@ enum Work {
     /// A block of the play queue's playlist loaded by position (a long playlist shuffled by
     /// blocks), for the queue `gen` it was asked for.
     QueueBlock { gen: u64, playlist_id: String, block: usize, result: Result<Vec<yt_core::model::Item>, String> },
+    /// The sign-ins' YouTube Kids profiles were looked up (true: the account list changed).
+    KidsSynced(bool),
     /// A live chat request's answer, for the polling generation that asked.
     /// `Ok(None)`: the video has no live chat.
     LiveChat { gen: u64, page: Result<Option<yt_core::live_chat::LiveChatPage>, String> },
@@ -623,6 +625,8 @@ pub struct AppRig {
     quality_pick: Option<(String, u32)>,
     /// The account's missing name was looked up again once this run (see Work::Page).
     name_refreshed: bool,
+    /// The sign-ins' YouTube Kids profiles were looked up this run, or since the last sign-in.
+    kids_synced: bool,
     /// The playlist the current video was started with.
     current_playlist: Option<String>,
     /// "Play without history": asked for the next Play of this video / the one playing so.
@@ -732,6 +736,7 @@ impl AppRig {
             quality_cap: None,
             quality_pick: None,
             name_refreshed: false,
+            kids_synced: false,
             current_playlist: None,
             audio_choice: None,
             last_key_ms: 0,
@@ -787,9 +792,10 @@ impl AppRig {
         let (list, current) = yt_core::accounts::list_and_current().unwrap_or_default();
         self.store.accounts = list
             .iter()
-            .map(|a| crate::store::AccountRow { id: a.id.clone(), name: a.name.clone(), current: current.as_ref().is_some_and(|c| c.id == a.id) })
+            .map(|a| crate::store::AccountRow { id: a.id.clone(), name: a.name.clone(), current: current.as_ref().is_some_and(|c| c.id == a.id), kids: a.is_kids() })
             .collect();
         self.store.signed_in = current.is_some();
+        self.store.kids = current.as_ref().is_some_and(|c| c.is_kids());
         self.store.account = current.map(|c| c.name);
     }
 
@@ -1726,6 +1732,17 @@ impl AppRig {
                             self.name_refreshed = true;
                             self.refresh_accounts();
                         }
+                        // Once Home has come, the sign-ins' YouTube Kids profiles are looked up
+                        // (each becomes an account of its own, as in YouTube's own picker).
+                        if !self.kids_synced && self.store.signed_in && key == FeedKey::Section(Section::Home) {
+                            self.kids_synced = true;
+                            self.spawn(addr.to, "kids profiles", |s| {
+                                Work::KidsSynced(with_session(s, |s| yt_core::accounts::sync_kids(&s.http, &s.cfg)).unwrap_or_else(|e| {
+                                    crate::log(&format!("kids profiles: {e:#}"));
+                                    false
+                                }))
+                            });
+                        }
                         let before = if append { self.store.cards(&key).len() } else { 0 };
                         if key == FeedKey::Section(Section::Home) && !append {
                             self.home_loaded = Some((self.now_ms, addr.to));
@@ -1854,8 +1871,21 @@ impl AppRig {
                     self.store.toast(msg, now_ms);
                     out.push((addr, YtMsg::Acted));
                 }
+                Work::KidsSynced(changed) => {
+                    crate::log(&format!("kids profiles: looked up (list changed: {changed})"));
+                    if changed {
+                        let current = |r: &Self| r.store.accounts.iter().find(|a| a.current).map(|a| a.id.clone());
+                        let before = current(self);
+                        self.refresh_accounts();
+                        // The profile in use is gone (YouTube no longer lists it).
+                        if current(self) != before {
+                            self.account_changed();
+                        }
+                    }
+                }
                 Work::SignIn(run, s) => {
                     if let SignIn::Done(_) = &s {
+                        self.kids_synced = false;
                         self.account_changed();
                     }
                     // A cancelled run's late news must not overwrite the current run's screen.
@@ -2952,7 +2982,10 @@ fn group_channels_page() -> yt_core::model::Page {
 
 fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key: &FeedKey, continuation: Option<String>) -> Work {
     let r = with_session(session, |s| match (&continuation, key) {
-        (c, k) if k.channel_sort().is_some() => s.channel_videos(
+        // A YouTube Kids profile: the channel's page as YouTube Kids shows it (the sorted lists
+        // come from the web client, unfiltered).
+        (None, k) if k.channel_sort().is_some() && s.is_kids() => s.browse(k.channel_id().unwrap_or_default(), None),
+        (c, k) if k.channel_sort().is_some() && !s.is_kids() => s.channel_videos(
             k.channel_id().unwrap_or_default(),
             k.channel_sort().unwrap_or(yt_core::channel_videos::Sort::Latest),
             c.as_deref(),

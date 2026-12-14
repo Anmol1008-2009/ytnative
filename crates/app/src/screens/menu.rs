@@ -335,9 +335,9 @@ pub const CARD_ITEMS: [(&str, &str); 22] = [
 
 /// Moves section `key` one place up (`d` < 0) or down among the sidebar's sections, past any
 /// key of a section this build does not have.
-pub fn move_section(sections: &mut Vec<String>, key: &str, d: i32, signed_in: bool, child_mode: bool) {
+pub fn move_section(sections: &mut Vec<String>, key: &str, d: i32, signed_in: bool, child_mode: bool, kids: bool) {
     let Some(i) = sections.iter().position(|k| k == key) else { return };
-    let real = |k: &String| shown_section(k, signed_in, child_mode);
+    let real = |k: &String| shown_section(k, signed_in, child_mode, kids);
     let j = if d < 0 { (0..i).rev().find(|&j| real(&sections[j])) } else { (i + 1..sections.len()).find(|&j| real(&sections[j])) };
     if let Some(j) = j {
         sections.swap(i, j);
@@ -345,8 +345,8 @@ pub fn move_section(sections: &mut Vec<String>, key: &str, d: i32, signed_in: bo
 }
 
 /// Section key `k` is in the sidebar for this viewer (a known section, allowed now).
-fn shown_section(k: &str, signed_in: bool, child_mode: bool) -> bool {
-    crate::store::Section::from_key(k).is_some_and(|s| s.allowed(signed_in, child_mode))
+fn shown_section(k: &str, signed_in: bool, child_mode: bool, kids: bool) -> bool {
+    crate::store::Section::from_key(k).is_some_and(|s| s.allowed(signed_in, child_mode, kids))
 }
 
 /// The videos of channel `name` in the lists loaded now, not marked yet.
@@ -392,7 +392,7 @@ impl MenuScreen {
             acts.push((tr("Restore the original name").to_string(), Act::SectionResetName(key.to_string())));
         }
         let signed_in = cx.views.store.signed_in;
-        let shown: Vec<&String> = s.sections.iter().filter(|k| shown_section(k, signed_in, s.child_mode)).collect();
+        let shown: Vec<&String> = s.sections.iter().filter(|k| shown_section(k, signed_in, s.child_mode, cx.views.store.kids)).collect();
         let at = shown.iter().position(|k| *k == key);
         if at.is_some_and(|i| i > 0) {
             acts.push((tr("Move up").to_string(), Act::SectionMove(key.to_string(), -1)));
@@ -518,7 +518,7 @@ impl MenuScreen {
                     }
                 }
                 tagged.push(("info", tr("Video info & chapters").to_string(), Act::VideoInfo(v.to_string())));
-                if !cx.views.store.settings.child_mode {
+                if !cx.views.store.settings.child_mode && !cx.views.store.kids {
                     tagged.push(("comments", tr("Comments").to_string(), Act::Comments(v.to_string())));
                 }
             }
@@ -530,7 +530,7 @@ impl MenuScreen {
                 }
                 tagged.push(("tv_manage", tr("Rename").to_string(), Act::RenameLocal(list.id.clone(), list.title.clone())));
                 tagged.push(("tv_manage", tr("Delete").to_string(), Act::DeleteLocal(list.id.clone(), list.title.clone())));
-                if cx.views.store.signed_in && !list.items.is_empty() {
+                if cx.views.store.full_account() && !list.items.is_empty() {
                     tagged.push(("copy_list", tr("Copy to YouTube").to_string(), Act::CopyToYouTube(list.id.clone())));
                 }
             } else if let Some(browse_id) = youtube_playlist(card) {
@@ -542,7 +542,7 @@ impl MenuScreen {
                 } else {
                     tagged.push(("open", tr("Open").to_string(), Act::OpenPlaylist(browse_id.clone())));
                 }
-                if browse_id.starts_with("UC") && cx.views.store.signed_in {
+                if browse_id.starts_with("UC") && cx.views.store.full_account() {
                     // Subscribed: as YouTube said, or it is on the subscribed channels' pages.
                     let in_subs = [FeedKey::Section(crate::store::Section::Channels), FeedKey::Section(crate::store::Section::Subscriptions)]
                         .iter()
@@ -591,7 +591,9 @@ impl MenuScreen {
                 }
             }
             if let Some(v) = card.video_id() {
-                tagged.push(("watch_later", tr("Save to Watch later").to_string(), Act::User(UserAction::WatchLater(v.to_string()))));
+                if !cx.views.store.kids {
+                    tagged.push(("watch_later", tr("Save to Watch later").to_string(), Act::User(UserAction::WatchLater(v.to_string()))));
+                }
                 tagged.push(("playlist", tr("Save to playlist\u{2026}").to_string(), Act::PickPlaylist(card.local_video().unwrap_or_else(|| Video::new(v)))));
             }
             // The card's own YouTube menu (Not interested, Don't recommend channel, Remove from
@@ -610,7 +612,7 @@ impl MenuScreen {
                     tagged.push(("youtube", tr(&m.label).to_string(), Act::User(UserAction::Menu(m.clone()))));
                 }
             }
-            if let Some(url) = super::share::link_of(&card.item, card.video_id()).filter(|_| !cx.views.store.settings.child_mode) {
+            if let Some(url) = super::share::link_of(&card.item, card.video_id()).filter(|_| !cx.views.store.settings.child_mode && !cx.views.store.kids) {
                 tagged.push(("share", tr("Share").to_string(), Act::Share(url, card.title.clone())));
             }
             if let Some(ch) = card.item.channel.as_ref().filter(|_| !cx.views.store.settings.child_mode) {
@@ -663,7 +665,7 @@ impl MenuScreen {
     pub fn playlists(entry: EntryId, video: Video, cx: &Cx<'_, YtHost>) -> Self {
         let store = cx.views.store;
         let mut acts = Vec::new();
-        if store.signed_in {
+        if store.full_account() {
             match store.playlist_options.get(&video.video_id) {
                 None => acts.push((tr("Loading your playlists\u{2026}").to_string(), Act::Note)),
                 Some(opts) => {
@@ -773,7 +775,9 @@ impl MenuScreen {
     pub fn player(entry: EntryId, cx: &Cx<'_, YtHost>) -> Self {
         let st = cx.views.player;
         let mut acts = Vec::new();
-        if !st.video_id.is_empty() {
+        // A YouTube Kids profile: no rating, subscribing, Watch later, sharing or comments.
+        let kids = cx.views.store.kids;
+        if !st.video_id.is_empty() && !kids {
             use yt_core::actions::Rating;
             let liked = crate::screens::player::rating(cx);
             let is_like = matches!(liked, Some(yt_core::watch::LikeStatus::Like));
@@ -794,15 +798,17 @@ impl MenuScreen {
                 ));
             }
             acts.push((tr("Save to Watch later").to_string(), Act::User(UserAction::WatchLater(st.video_id.clone()))));
+        }
+        if !st.video_id.is_empty() {
             acts.push((tr("Save to playlist\u{2026}").to_string(), Act::PickPlaylist(super::player::playing_video(st))));
-            if !cx.views.store.settings.child_mode {
+            if !cx.views.store.settings.child_mode && !kids {
                 acts.push((tr("Share").to_string(), Act::Share(format!("https://youtu.be/{}", st.video_id), st.title.clone())));
             }
             if !cx.views.store.play_next.is_empty() {
                 acts.push((tr("Save the queue as a playlist on this TV").to_string(), Act::SaveQueue));
             }
             acts.push((tr("Video info & chapters").to_string(), Act::Info));
-            if !cx.views.store.settings.child_mode {
+            if !cx.views.store.settings.child_mode && !kids {
                 acts.push((tr("Comments").to_string(), Act::Comments(st.video_id.clone())));
             }
             if super::live_chat::available(cx).is_some() {
@@ -831,7 +837,7 @@ impl MenuScreen {
         ]);
         // The playlist's shuffle is not here: it is in the long-press menu of a video of the playing
         // playlist only (`suggestion`), the user's choice.
-        if cx.views.store.signed_in && !st.video_id.is_empty() && !st.channel_id.is_empty() {
+        if cx.views.store.full_account() && !st.video_id.is_empty() && !st.channel_id.is_empty() {
             acts.push((tr("Notify me of new videos from this channel").to_string(), Act::Bell));
         }
         if cx.views.store.settings.sponsorblock && !st.author.is_empty() {
@@ -1061,10 +1067,10 @@ impl MenuScreen {
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
             }
             Act::SectionMove(key, d) => {
-                let (key, d, signed_in) = (key.clone(), *d, cx.views.store.signed_in);
+                let (key, d, signed_in, kids) = (key.clone(), *d, cx.views.store.signed_in, cx.views.store.kids);
                 fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| {
                     let child = s.child_mode;
-                    move_section(&mut s.sections, &key, d, signed_in, child)
+                    move_section(&mut s.sections, &key, d, signed_in, child, kids)
                 }))));
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
             }
@@ -1380,7 +1386,7 @@ impl Machine<YtHost> for MenuScreen {
                 ui::MENUS_OPEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 // The picker asks for the YouTube playlists itself: the answer comes back to the
                 // screen that asked, and only the picker rebuilds its rows with it.
-                if let Some(v) = self.picker_for.as_ref().filter(|_| cx.views.store.signed_in) {
+                if let Some(v) = self.picker_for.as_ref().filter(|_| cx.views.store.full_account()) {
                     fx.push(Fx::App(YtFx::LoadPlaylists(v.video_id.clone())));
                 }
             }

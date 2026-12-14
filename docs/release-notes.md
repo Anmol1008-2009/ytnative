@@ -1,9 +1,0 @@
-- Fixed: a speed above 1x no longer restarts the video every couple of seconds. Where the speed can't be used, the video goes back to 1x with a message (#62, thanks @CaptechOmar)
-- Fixed: signed out, some videos said "This video is not available" although they play on the website. The TV client now gets them without an account too (#64, thanks @lamiska)
-- Fixed: on webOS 4 TVs without root, videos can play again: the app's download of LG's sandbox settings, which adds the video device, always came back empty (#65, thanks @asheezz)
-- New: a channel's page has Home, Latest, Popular and Oldest views next to Subscribe, and opens on its newest videos (#66, thanks @cchrkk)
-- New: YouTube Kids profiles of a signed-in account show up in the account list and can be picked like any account. A kids profile gets its own home, subscriptions and history from YouTube Kids; rating, subscribing, comments and the sections YouTube Kids doesn't have are left out
-- New: account pictures in the sidebar and the account list, the kids profiles' too
-- New: the brand accounts of a signed-in account show up in the account list too, with their own home, subscriptions and history
-- Fixed: the Magic Remote's wheel brought up the player's controls without their buttons after a seek
-- Fixed: a long name in the sidebar or another list (an account's, say) was cut off; the focused one now glides to show the rest, as long titles do

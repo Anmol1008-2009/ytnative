@@ -815,11 +815,19 @@ impl AppRig {
     /// last account's channels, ratings, playlists and video pages, go; answers still on their
     /// way for it are dropped, and the TV's Home cards are made again for this one.
     fn account_changed(&mut self) {
+        // The last account's video does not play on in the mini player for the next one (a kids
+        // profile above all).
+        self.mini_close();
         self.clear_feeds();
         reset_session();
         self.account_epoch += 1;
         self.forget_account();
         self.refresh_accounts();
+        // A kids profile does not inherit the "Play next" queue picked before it.
+        if self.store.kids && !self.store.play_next.is_empty() {
+            self.store.play_next.clear();
+            self.play_next_changed();
+        }
         crate::recommended::account_changed(self.now_ms);
     }
 

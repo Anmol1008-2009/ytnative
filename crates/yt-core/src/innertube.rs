@@ -44,6 +44,9 @@ pub enum Client {
     /// Fallbacks for videos VISIONOS refuses; both return direct URLs anonymously (2026-11).
     AndroidVr,
     Ios,
+    /// The desktop web client: only for what the TV client does not serve (a channel's videos
+    /// list sorted by newest / popular / oldest, `crate::channel_videos`). Never used for media.
+    Web,
     Profile(&'static ClientProfile),
 }
 
@@ -54,6 +57,7 @@ impl std::fmt::Debug for Client {
             Client::Tv => f.write_str("Tv"),
             Client::AndroidVr => f.write_str("AndroidVr"),
             Client::Ios => f.write_str("Ios"),
+            Client::Web => f.write_str("Web"),
             Client::Profile(p) => write!(f, "Profile({})", p.key),
         }
     }
@@ -62,6 +66,10 @@ impl std::fmt::Debug for Client {
 const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 const IOS_UA: &str = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
 const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+/// The desktop web client's identity, for the channel videos lists (`channel_videos`). The version
+/// only has to be one YouTube accepts; the context is a plain browser one.
+const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+const WEB_VERSION: &str = "2.20241201.00.00";
 
 impl Client {
     pub fn user_agent(self) -> &'static str {
@@ -70,6 +78,7 @@ impl Client {
             Client::Tv => TV_UA,
             Client::AndroidVr => ANDROID_VR_UA,
             Client::Ios => IOS_UA,
+            Client::Web => WEB_UA,
             Client::Profile(p) => &p.user_agent,
         }
     }
@@ -116,6 +125,14 @@ impl Client {
                 }),
                 "5",
                 "21.26.4".into(),
+            ),
+            Client::Web => (
+                json!({
+                    "clientName": "WEB", "clientVersion": WEB_VERSION,
+                    "userAgent": WEB_UA, "hl": "en", "gl": "US", "visitorData": visitor,
+                }),
+                "1",
+                WEB_VERSION.into(),
             ),
         };
         (ctx, name_id.to_string(), version)

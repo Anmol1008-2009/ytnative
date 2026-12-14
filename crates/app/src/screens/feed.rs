@@ -46,6 +46,31 @@ const PLAY_BTN: u32 = 0x7900_0001;
 const SHUFFLE_BTN: u32 = 0x7900_0002;
 const PLAY_RECT: Rect = Rect::new(112.0, 134.0, 300.0, 50.0);
 const SHUFFLE_RECT: Rect = Rect::new(436.0, 134.0, 300.0, 50.0);
+/// A channel's views, right of Subscribe: its own home page (the mixed shelves) first, then its
+/// videos in newest / most popular / oldest order.
+const HOME_BTN: u32 = 0x7900_0003;
+const HOME_RECT: Rect = Rect::new(436.0, 134.0, 170.0, 50.0);
+const SORT_BASE: u32 = 0x7900_0010;
+const SORT_RECTS: [Rect; 3] = [
+    Rect::new(622.0, 134.0, 230.0, 50.0),
+    Rect::new(868.0, 134.0, 210.0, 50.0),
+    Rect::new(1094.0, 134.0, 230.0, 50.0),
+];
+
+/// The buttons of the page's own line (Subscribe; Play all and Shuffle; a channel's view chips).
+fn is_button(elem: u32) -> bool {
+    elem == SUB_BTN || elem == PLAY_BTN || elem == SHUFFLE_BTN || elem == HOME_BTN || (SORT_BASE..SORT_BASE + 3).contains(&elem)
+}
+
+/// A channel sort's name in the interface language.
+fn sort_label(sort: yt_core::channel_videos::Sort) -> &'static str {
+    let name = match sort {
+        yt_core::channel_videos::Sort::Latest => "Latest",
+        yt_core::channel_videos::Sort::Popular => "Popular",
+        yt_core::channel_videos::Sort::Oldest => "Oldest",
+    };
+    crate::i18n::tr(name)
+}
 
 struct State(String);
 impl LogicalState for State {
@@ -98,16 +123,42 @@ impl FeedScreen {
         }
     }
 
-    /// The buttons under the title, left to right: Subscribe on a channel's page, Play all and
-    /// Shuffle on a playlist's (once it has videos).
+    /// The buttons under the title, left to right: Subscribe and the sort chips on a channel's
+    /// page, Play all and Shuffle on a playlist's (once it has videos).
     fn buttons(&self, cx: &Cx<'_, YtHost>) -> Vec<(u32, Rect)> {
         if self.channel().is_some() {
-            return vec![(SUB_BTN, SUB_RECT)];
+            let mut v = vec![(SUB_BTN, SUB_RECT), (HOME_BTN, HOME_RECT)];
+            v.extend((0..SORT_RECTS.len()).map(|i| (SORT_BASE + i as u32, SORT_RECTS[i])));
+            return v;
         }
         if playlist_of(&self.key).is_some() && self.src(cx).cards.iter().any(|c| c.video_id().is_some()) {
             return vec![(PLAY_BTN, PLAY_RECT), (SHUFFLE_BTN, SHUFFLE_RECT)];
         }
         Vec::new()
+    }
+
+    /// The channel view on screen: its home page (None) or its videos in a sort.
+    fn view(&self) -> Option<yt_core::channel_videos::Sort> {
+        self.key.channel_sort()
+    }
+
+    /// Switches the page to one of the channel's views (its home, or its videos in a sort): each
+    /// is a feed of its own in the store, so going back to one is instant.
+    fn set_view(&mut self, key: FeedKey, fx: &mut Effects<'_, YtHost>) {
+        if key == self.key {
+            return;
+        }
+        self.key = key;
+        self.state = State(format!("{:?}", self.key));
+        self.grid = Grid::new(self.entry, spec(grid_top(&self.key)));
+        fx.push(Fx::App(YtFx::Load(self.key.clone())));
+        fx.invalidate(plx_machine::present::Provenance::Input);
+    }
+
+    /// A channel's videos in another order.
+    fn set_sort(&mut self, sort: yt_core::channel_videos::Sort, fx: &mut Effects<'_, YtHost>) {
+        let Some(ch) = self.channel().map(str::to_string) else { return };
+        self.set_view(FeedKey::browse(&ch, Some(format!("{}{}", crate::store::CHANNEL_SORT_PREFIX, sort.key()))), fx);
     }
 
     /// Play all / Shuffle: the playlist from its first video, or in a random order (each video
@@ -208,7 +259,7 @@ impl FeedScreen {
 impl Machine<YtHost> for FeedScreen {
     type Ev = ScreenEvent<YtHost>;
     fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) -> Handled {
-        if let Some(a) = super::common::press_commit_as_activate(ev, cx, |e| [SUB_BTN, PLAY_BTN, SHUFFLE_BTN].contains(&e)) {
+        if let Some(a) = super::common::press_commit_as_activate(ev, cx, is_button) {
             return self.step(&a, cx, fx);
         }
         // A search's cards are kept while a page shows them (`Store::search_opened`).
@@ -246,6 +297,16 @@ impl Machine<YtHost> for FeedScreen {
             }
             ScreenEvent::Activate(e @ (PLAY_BTN | SHUFFLE_BTN)) => {
                 self.play_all(*e == SHUFFLE_BTN, cx, fx);
+                return Handled::Yes;
+            }
+            ScreenEvent::Activate(HOME_BTN) => {
+                if let Some(ch) = self.channel().map(str::to_string) {
+                    self.set_view(FeedKey::channel_home(&ch), fx);
+                }
+                return Handled::Yes;
+            }
+            ScreenEvent::Activate(e) if (SORT_BASE..SORT_BASE + 3).contains(e) => {
+                self.set_sort(yt_core::channel_videos::Sort::ALL[(e - SORT_BASE) as usize], fx);
                 return Handled::Yes;
             }
             // A Shuffle still waiting for its first video opens nothing once the page is left.
@@ -327,7 +388,7 @@ impl Focusable<YtHost> for FeedScreen {
         out.push(self.grid.group_spec(G, self.src(cx).cards.len()));
     }
     fn group_of(&self, key: &u32, _cx: &Cx<'_, YtHost>) -> Option<GroupId> {
-        Some(if [SUB_BTN, PLAY_BTN, SHUFFLE_BTN].contains(key) { G_BTN } else { G })
+        Some(if is_button(*key) { G_BTN } else { G })
     }
     fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, YtHost>) -> Step<u32> {
         let buttons = self.buttons(cx);
@@ -408,7 +469,7 @@ impl Screen<YtHost> for FeedScreen {
             ui::stop(f, FocusKey { entry: self.entry, elem: e }, r, Rect::new(0.0, 0.0, 1920.0, 1080.0));
         }
         // A playlist's Play all and Shuffle, drawn as the channel's Subscribe is, with an icon.
-        for (e, r) in self.buttons(cx).into_iter().filter(|b| b.0 != SUB_BTN) {
+        for (e, r) in self.buttons(cx).into_iter().filter(|b| b.0 == PLAY_BTN || b.0 == SHUFFLE_BTN) {
             let focused = cx.focus.current.is_some_and(|k| k.elem == e);
             ui::fill(p, r, 25.0, if focused { ui::WHITE } else { [1.0, 1.0, 1.0, 0.16] });
             let ink = if focused { [0.0, 0.0, 0.0, 1.0] } else { ui::WHITE };
@@ -434,6 +495,26 @@ impl Screen<YtHost> for FeedScreen {
             ui::fill(p, SUB_RECT, 25.0, if focused { ui::WHITE } else { bg });
             let ink = if focused { [0.0, 0.0, 0.0, 1.0] } else { ui::WHITE };
             ui::text(p, label, SUB_RECT.x + SUB_RECT.w / 2.0, SUB_RECT.y + 10.0, 26, ink, ui::ALIGN_CENTER, true);
+            // The channel's views: its home page, then the videos in newest / most popular /
+            // oldest order; the one in force filled.
+            let now = self.view();
+            let mut chips: Vec<(u32, Rect, &'static str, bool)> = vec![(HOME_BTN, HOME_RECT, crate::i18n::tr("Home"), now.is_none())];
+            chips.extend(yt_core::channel_videos::Sort::ALL.iter().enumerate().map(|(i, sort)| {
+                (SORT_BASE + i as u32, SORT_RECTS[i], sort_label(*sort), now == Some(*sort))
+            }));
+            for (e, r, label, on) in chips {
+                let focused = cx.focus.current.is_some_and(|k| k.elem == e);
+                let bg = if focused {
+                    ui::WHITE
+                } else if on {
+                    [1.0, 1.0, 1.0, 0.28]
+                } else {
+                    [1.0, 1.0, 1.0, 0.10]
+                };
+                ui::fill(p, r, 25.0, bg);
+                let ink = if focused { [0.0, 0.0, 0.0, 1.0] } else { ui::WHITE };
+                ui::text(p, label, r.x + r.w / 2.0, r.y + 10.0, 26, ink, ui::ALIGN_CENTER, on);
+            }
         }
         common::toast(p, cx);
     }

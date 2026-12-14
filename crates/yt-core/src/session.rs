@@ -90,6 +90,13 @@ impl Session {
         self.browse(feeds::SUBSCRIPTIONS, None)
     }
 
+    /// A channel's videos in `sort` order: the sort chips of its Videos tab, which the TV client's
+    /// channel page does not offer (`crate::channel_videos`). The lists are public, so the call
+    /// goes anonymously; `continuation` is the previous page's token.
+    pub fn channel_videos(&mut self, channel_id: &str, sort: crate::channel_videos::Sort, continuation: Option<&str>) -> Result<Page> {
+        crate::channel_videos::page(&self.api(), channel_id, sort, continuation)
+    }
+
     /// The Shorts section (SmartTube's): the Shorts of the subscribed channels (signed in) and of
     /// Home, as one shelf. The TV client has no Shorts page of its own (`FEshorts` is refused).
     pub fn shorts(&mut self) -> Result<Page> {

@@ -2952,6 +2952,13 @@ fn group_channels_page() -> yt_core::model::Page {
 
 fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key: &FeedKey, continuation: Option<String>) -> Work {
     let r = with_session(session, |s| match (&continuation, key) {
+        (c, k) if k.channel_sort().is_some() => s.channel_videos(
+            k.channel_id().unwrap_or_default(),
+            k.channel_sort().unwrap_or(yt_core::channel_videos::Sort::Latest),
+            c.as_deref(),
+        ),
+        // A channel's own "Home" page: the TV client's mixed shelves.
+        (None, k) if k.is_channel_home() => s.browse(k.channel_id().unwrap_or_default(), None),
         (c, FeedKey::Section(Section::Notifications)) => s.notifications(c.as_deref()),
         // One page each, no continuation.
         (_, FeedKey::Section(Section::Shorts)) => s.shorts(),

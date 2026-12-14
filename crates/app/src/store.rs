@@ -171,6 +171,11 @@ pub enum FeedKey {
 /// end in random hexadecimal digits), so the queue's page is drawn as such a playlist's is.
 pub const QUEUE_ID: &str = "tv-playnext";
 
+/// Where a channel page's sort lives in `FeedKey::Browse::params` ("ytnative-sort:popular").
+pub const CHANNEL_SORT_PREFIX: &str = "ytnative-sort:";
+/// The channel's own page (its mixed shelves) in `FeedKey::Browse::params`.
+pub const CHANNEL_HOME: &str = "ytnative-channel-home";
+
 impl FeedKey {
     /// The "Play next" queue's page ([`QUEUE_ID`]).
     pub fn queue() -> FeedKey {
@@ -184,10 +189,59 @@ impl FeedKey {
     /// The page a browse id opens: a playlist on this TV, or YouTube's page.
     pub fn browse(id: &str, params: Option<String>) -> FeedKey {
         if yt_core::local_playlists::is_local_id(id) {
-            FeedKey::Local(id.to_string())
-        } else {
-            FeedKey::Browse { id: id.to_string(), params }
+            return FeedKey::Local(id.to_string());
         }
+        // A channel's page is its videos list in the order `params` names (newest otherwise): the
+        // TV client's own channel page comes in YouTube's mixed shelf order, with no sorting. The
+        // Channels section's cards carry a channel's uploads playlist ("UU...") rather than the
+        // channel id: both are the channel's videos.
+        if id.starts_with("UC") || id.starts_with("UU") {
+            let channel = if let Some(rest) = id.strip_prefix("UU") { format!("UC{rest}") } else { id.to_string() };
+            return FeedKey::Browse { id: channel, params: Some(format!("{CHANNEL_SORT_PREFIX}{}", Self::channel_sort_in(params).key())) };
+        }
+        // The Channels section's cards browse FEsubscriptions with the channel's own tab, whose
+        // params carry the channel id: that is the channel's page.
+        if id == "FEsubscriptions" {
+            if let Some(ch) = params.as_deref().and_then(yt_core::channel_videos::channel_in_params) {
+                return FeedKey::Browse { id: ch, params: Some(format!("{CHANNEL_SORT_PREFIX}{}", Self::channel_sort_in(params).key())) };
+            }
+        }
+        FeedKey::Browse { id: id.to_string(), params }
+    }
+
+    /// The sort a key's params name, newest when they name none.
+    fn channel_sort_in(params: Option<String>) -> yt_core::channel_videos::Sort {
+        params
+            .as_deref()
+            .and_then(|p| p.strip_prefix(CHANNEL_SORT_PREFIX))
+            .and_then(yt_core::channel_videos::Sort::from_key)
+            .unwrap_or(yt_core::channel_videos::Sort::Latest)
+    }
+
+    /// A channel's own page, the mixed shelves the TV client serves (its "Home").
+    pub fn channel_home(id: &str) -> FeedKey {
+        FeedKey::Browse { id: id.to_string(), params: Some(CHANNEL_HOME.to_string()) }
+    }
+
+    pub fn is_channel_home(&self) -> bool {
+        matches!(self, FeedKey::Browse { params: Some(p), .. } if p == CHANNEL_HOME)
+    }
+
+    /// The channel a page shows, when it is a channel's page.
+    pub fn channel_id(&self) -> Option<&str> {
+        match self {
+            FeedKey::Browse { id, .. } if id.starts_with("UC") => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The order of a channel page's videos (None for anything else).
+    pub fn channel_sort(&self) -> Option<yt_core::channel_videos::Sort> {
+        let FeedKey::Browse { id, params: Some(p) } = self else { return None };
+        if !id.starts_with("UC") {
+            return None;
+        }
+        yt_core::channel_videos::Sort::from_key(p.strip_prefix(CHANNEL_SORT_PREFIX)?)
     }
 
     pub fn endpoint(&self) -> &'static str {
@@ -1098,6 +1152,26 @@ mod tests {
     fn ids(st: &Store, row: usize) -> Vec<String> {
         let f = st.feed(&FeedKey::Section(Section::Home)).unwrap();
         f.cards[f.shelves[row].range.clone()].iter().map(|c| c.item.id.clone()).collect()
+    }
+
+    #[test]
+    fn a_channels_page_is_its_videos_list_in_the_chosen_order() {
+        use yt_core::channel_videos::Sort;
+        // The Channels section's cards carry the uploads playlist id; the page is the channel's.
+        let latest = FeedKey::browse("UUabc", None);
+        assert_eq!(latest.channel_id(), Some("UCabc"));
+        assert_eq!(latest.channel_sort(), Some(Sort::Latest));
+        let popular = FeedKey::browse("UCabc", Some(format!("{}popular", CHANNEL_SORT_PREFIX)));
+        assert_eq!(popular.channel_sort(), Some(Sort::Popular));
+        // The channel's own home page is a view of its own.
+        let home = FeedKey::channel_home("UCabc");
+        assert!(home.is_channel_home());
+        assert_eq!(home.channel_sort(), None);
+        assert_eq!(home.channel_id(), Some("UCabc"));
+        // A playlist is not a channel.
+        let pl = FeedKey::browse("VLxyz", None);
+        assert_eq!(pl.channel_sort(), None);
+        assert_eq!(pl.channel_id(), None);
     }
 
     #[test]

@@ -286,8 +286,10 @@ const ROW_A_Y: f32 = 806.0;
 
 /// YouTube's "most replayed" graph, a soft curve standing on the seek bar (`bar`), at most
 /// `height` tall. Over a SponsorBlock segment marked on the bar it takes the segment's colour,
-/// so a peak that is only a sponsor read (or the highlight) shows as one.
-fn draw_most_replayed(p: plx_ui::Painter, bar: Rect, height: f32, heat: &[yt_core::watch::HeatMarker], duration_ms: u64, segments: Option<&[yt_core::ext::sponsorblock::Segment]>) {
+/// so a peak that is only a sponsor read (or the highlight) shows as one. Fainter while the bar
+/// does not have the focus (a button has it).
+fn draw_most_replayed(p: plx_ui::Painter, bar: Rect, height: f32, heat: &[yt_core::watch::HeatMarker], duration_ms: u64, segments: Option<&[yt_core::ext::sponsorblock::Segment]>, focused: bool) {
+    let k = if focused { 1.0 } else { 0.6 };
     if heat.len() < 2 || duration_ms == 0 {
         return;
     }
@@ -316,9 +318,9 @@ fn draw_most_replayed(p: plx_ui::Painter, bar: Rect, height: f32, heat: &[yt_cor
         let col = match ranged.iter().find(|s| (s.start_ms as f32..s.end_ms as f32).contains(&ms)) {
             Some(seg) => {
                 let c = yt_core::ext::sponsorblock::colour(&seg.category);
-                [((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0, 0.6]
+                [((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0, 0.6 * k]
             }
-            None => [1.0, 1.0, 1.0, 0.3],
+            None => [1.0, 1.0, 1.0, 0.3 * k],
         };
         ui::fill(p, Rect::new(x, base - h, w, h), 0.0, ui::dimmed(col));
         x += STEP;
@@ -1591,9 +1593,9 @@ impl Screen<YtHost> for PlayerScreen {
                 }
             }
         }
-        if st.duration_ms > 0 && bar_focus && s.most_replayed {
+        if st.duration_ms > 0 && s.most_replayed {
             if let Some(w) = &ex.watch {
-                draw_most_replayed(p, bar, 28.0, &w.heatmap, st.duration_ms, s.sb_markers.then_some(&ex.segments[..]));
+                draw_most_replayed(p, bar, 28.0, &w.heatmap, st.duration_ms, s.sb_markers.then_some(&ex.segments[..]), bar_focus);
             }
         }
         if st.duration_ms > 0 {
@@ -1945,10 +1947,10 @@ impl PlayerScreen {
                 ui::fill(p, Rect::new(x0, bar.y, f1 - x0, bar.h), bar.h / 2.0, [1.0, 1.0, 1.0, 0.95]);
             }
         }
-        if st.duration_ms > 0 && bar_focus && s.most_replayed {
+        if st.duration_ms > 0 && s.most_replayed {
             if let Some(w) = w {
                 // Lower here: the time and chapter line sits just above.
-                draw_most_replayed(p, bar, 16.0, &w.heatmap, st.duration_ms, s.sb_markers.then_some(&ex.segments[..]));
+                draw_most_replayed(p, bar, 16.0, &w.heatmap, st.duration_ms, s.sb_markers.then_some(&ex.segments[..]), bar_focus);
             }
         }
         if st.duration_ms > 0 {

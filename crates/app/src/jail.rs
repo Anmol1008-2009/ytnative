@@ -204,7 +204,9 @@ fn webos_release() -> Option<String> {
 fn install_lg_conf(dir: &Path) -> anyhow::Result<()> {
     use anyhow::Context;
     let release = webos_release().context("webOS release unknown")?;
-    let http = yt_core::net::builder().timeout(std::time::Duration::from_secs(20)).build()?;
+    // LG answers a request without a User-Agent with an empty file (200, 0 bytes: #65).
+    let ua = format!("ytnative/{}", crate::update::current_version());
+    let http = yt_core::net::builder().user_agent(ua).timeout(std::time::Duration::from_secs(20)).build()?;
     let get = |kind: &str| -> anyhow::Result<Vec<u8>> {
         let url = format!("https://developer.lge.com/common/file/DownloadFile.dev?sdkVersion={release}&fileType={kind}");
         let r = http.get(&url).send()?.error_for_status()?;

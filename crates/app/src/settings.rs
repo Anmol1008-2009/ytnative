@@ -384,8 +384,9 @@ pub struct Settings {
     /// Signed out, the sign-in screen opens at start (off: the app is used without an account,
     /// signing in stays in Settings) (#45).
     pub ask_sign_in: bool,
-    /// "Who's watching?" at start when there is more than one account.
-    pub ask_who_is_watching: bool,
+    /// "Who's watching?" at start when there is more than one account; off by default (a new
+    /// name, so the "on" saved by the first builds is not kept).
+    pub ask_who_at_start: bool,
     pub controls_time: ControlsTime,
     pub ok_action: OkAction,
     /// CH+ / CH- in the player.
@@ -622,7 +623,7 @@ impl Default for Settings {
             clock_on_pages: false,
             left_opens_sidebar: true,
             ask_sign_in: true,
-            ask_who_is_watching: true,
+            ask_who_at_start: false,
             controls_time: ControlsTime::Remaining,
             ok_action: OkAction::Controls,
             channel_keys: KeyPair::Video,

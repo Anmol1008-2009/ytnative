@@ -209,7 +209,7 @@ pub fn ask_who_now(cx: &Cx<'_, YtHost>) -> bool {
 }
 
 pub fn ask_who(st: &crate::store::Store) -> bool {
-    st.settings.ask_who_is_watching
+    st.settings.ask_who_at_start
         && st.signed_in
         && st.accounts.len() >= 2
         && !WHO_ASKED.swap(true, std::sync::atomic::Ordering::Relaxed)

@@ -604,7 +604,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Action("Accounts (switch, add, remove)", |fx| fx.push(Fx::Nav(NavOp::Push(YtArg::Accounts)))),
             Action("Sign in with a code", |fx| fx.push(Fx::Nav(NavOp::Push(YtArg::SignIn)))),
             Opt("Ask to sign in at start", |s| on_off(s.ask_sign_in), |s, _| s.ask_sign_in = !s.ask_sign_in),
-            Opt("Ask who's watching at start", |s| on_off(s.ask_who_is_watching), |s, _| s.ask_who_is_watching = !s.ask_who_is_watching),
+            Opt("Ask who's watching at start", |s| on_off(s.ask_who_at_start), |s, _| s.ask_who_at_start = !s.ask_who_at_start),
             Action("Sign out", |fx| {
                 fx.push(Fx::App(YtFx::SignOut));
                 fx.push(Fx::App(YtFx::Toast("Signed out".into())));

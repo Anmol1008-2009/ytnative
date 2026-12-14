@@ -797,6 +797,10 @@ fn main() {
             // Deep links: a cold launch's or a relaunch's parameters (`v`, `contentTarget`, a search).
             // Held until the root (Browse) is mounted, so BACK from a linked video lands on Home.
             links.extend(plx_platform::tv::launch::take_all());
+            // Started (or brought back) to play or search something: no "Who's watching?" first.
+            if !links.is_empty() {
+                screens::accounts::skip_who();
+            }
             let ready = d.top_screen().is_some();
             for raw in if ready { std::mem::take(&mut links) } else { Vec::new() } {
                 // A link (cast, voice search) is activity: it wakes a blanked screen.

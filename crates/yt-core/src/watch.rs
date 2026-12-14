@@ -25,6 +25,15 @@ pub enum LikeStatus {
     None,
 }
 
+/// One stretch of YouTube's "most replayed" graph: how much it is watched again, 0..=1 (the
+/// video's most replayed stretch is 1).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct HeatMarker {
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub intensity: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chapter {
     pub title: String,
@@ -93,6 +102,9 @@ pub struct WatchInfo {
     pub like_count_text: Option<String>,
     pub like_status: LikeStatus,
     pub chapters: Vec<Chapter>,
+    /// The "most replayed" graph, in order (empty when YouTube has none for the video).
+    #[serde(default)]
+    pub heatmap: Vec<HeatMarker>,
     pub suggestions: Vec<Shelf>,
     /// More suggestion shelves: `Session::more("next", token)`.
     pub suggestions_continuation: Option<String>,
@@ -257,6 +269,7 @@ pub fn parse_watch(resp: &Value) -> WatchInfo {
 
     // --- chapters ---
     w.chapters = chapters(resp, &panels);
+    w.heatmap = heatmap(resp);
     if w.chapters.is_empty() {
         w.chapters = chapters_from_description(&w.description);
     }
@@ -510,6 +523,37 @@ fn autoplay_next(a: &Value, current: &str) -> Option<Item> {
     })
 }
 
+// ---------- the "most replayed" graph ----------
+
+/// frameworkUpdates macroMarkersListEntity with MARKER_TYPE_HEATMAP: about 100 even stretches.
+fn heatmap(resp: &Value) -> Vec<HeatMarker> {
+    let mut ents = Vec::new();
+    collect_key(&resp["frameworkUpdates"], "macroMarkersListEntity", &mut ents);
+    let num = |v: &Value| v.as_str().and_then(|s| s.parse::<u64>().ok()).or_else(|| v.as_u64());
+    for e in ents {
+        if e["markersList"]["markerType"].as_str() != Some("MARKER_TYPE_HEATMAP") {
+            continue;
+        }
+        let mut out: Vec<HeatMarker> = e["markersList"]["markers"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                Some(HeatMarker {
+                    start_ms: num(&m["startMillis"])?,
+                    duration_ms: num(&m["durationMillis"])?,
+                    intensity: (m["intensityScoreNormalized"].as_f64()? as f32).clamp(0.0, 1.0),
+                })
+            })
+            .collect();
+        out.sort_by_key(|m| m.start_ms);
+        if out.len() >= 2 {
+            return out;
+        }
+    }
+    Vec::new()
+}
+
 // ---------- chapters ----------
 
 fn chapters(resp: &Value, panels: &[&Value]) -> Vec<Chapter> {
@@ -585,6 +629,64 @@ pub fn chapters_from_description(desc: &str) -> Vec<Chapter> {
     }
     if out.len() < 3 || out[0].start_ms != 0 {
         return Vec::new();
+    }
+    out
+}
+
+/// The times written in a text ("4:05", "1:02:33"): where each is (bytes) and its time. Not a
+/// part of a longer number, a link or a date ("12:30:45:10", "youtu.be/x?t=1:00", "3.4:00").
+pub fn time_tokens(s: &str) -> Vec<(std::ops::Range<usize>, u64)> {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"\d{1,2}(?::\d{2}){1,2}").unwrap());
+    let mut out = Vec::new();
+    for m in re.find_iter(s) {
+        let before = s[..m.start()].chars().next_back();
+        let mut after = s[m.end()..].chars();
+        let (a1, a2) = (after.next(), after.next());
+        if before.is_some_and(|c| c.is_alphanumeric() || matches!(c, ':' | '/' | '.' | '=' | ',' | '-' | '_')) {
+            continue;
+        }
+        if a1.is_some_and(|c| c.is_alphanumeric() || c == ':') || (matches!(a1, Some('.' | ',')) && a2.is_some_and(|c| c.is_ascii_digit())) {
+            continue;
+        }
+        let parts: Vec<u64> = m.as_str().split(':').filter_map(|p| p.parse().ok()).collect();
+        // Minutes and seconds under 60 (the first number may be anything up to 99).
+        if parts.iter().skip(1).any(|&p| p >= 60) {
+            continue;
+        }
+        if let Some(ms) = parse_clock(m.as_str()) {
+            out.push((m.range(), ms));
+        }
+    }
+    out
+}
+
+/// The times written in a text, each once, with the words of its line around it (the time
+/// itself when the line has nothing else): "4:05 the drop" gives (245000, "the drop").
+pub fn times_in(text: &str) -> Vec<(u64, String)> {
+    let mut out: Vec<(u64, String)> = Vec::new();
+    for line in text.lines() {
+        let toks = time_tokens(line);
+        for (r, ms) in &toks {
+            if out.iter().any(|(m, _)| m == ms) {
+                continue;
+            }
+            // The line without its times, and without the dashes and brackets around them.
+            let mut rest = String::new();
+            let mut at = 0;
+            for (r2, _) in &toks {
+                rest.push_str(&line[at..r2.start]);
+                at = r2.end;
+            }
+            rest.push_str(&line[at..]);
+            let label = rest
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .trim_matches(|c: char| c.is_whitespace() || "-–—:|()[]•*▶►".contains(c))
+                .to_string();
+            out.push((*ms, if label.is_empty() { line[r.clone()].to_string() } else { label }));
+        }
     }
     out
 }
@@ -786,6 +888,43 @@ mod tests {
 }
 
 #[cfg(test)]
+mod time_tests {
+    use super::{time_tokens, times_in};
+
+    #[test]
+    fn times_written_in_a_text() {
+        let ms = |s: &str| time_tokens(s).into_iter().map(|t| t.1).collect::<Vec<_>>();
+        assert_eq!(ms("the drop at 4:05, then 1:02:33!"), vec![245_000, 3_753_000]);
+        assert_eq!(ms("(0:30) intro"), vec![30_000]);
+        assert!(ms("https://youtu.be/x?t=1:00").is_empty());
+        assert!(ms("12:30:45:10 or 3:4 or 4:75 or v1:20 or 3.4:00 or 2:30pm or 1:20.5").is_empty());
+        assert_eq!(
+            times_in("0:00 Intro\n4:05 - The drop\nsee 4:05 again\n10:00"),
+            vec![(0, "Intro".to_string()), (245_000, "The drop".to_string()), (600_000, "10:00".to_string())]
+        );
+    }
+}
+
+#[cfg(test)]
+mod heatmap_tests {
+    #[test]
+    fn heatmap_from_the_marker_entity() {
+        let r = serde_json::json!({"frameworkUpdates": {"entityBatchUpdate": {"mutations": [{"payload": {"macroMarkersListEntity": {"markersList": {
+            "markerType": "MARKER_TYPE_HEATMAP",
+            "markers": [
+                {"startMillis": "2000", "durationMillis": "2000", "intensityScoreNormalized": 0.25},
+                {"startMillis": "0", "durationMillis": "2000", "intensityScoreNormalized": 1}
+            ]
+        }}}}]}}});
+        let h = super::heatmap(&r);
+        assert_eq!(h.len(), 2);
+        assert_eq!((h[0].start_ms, h[0].duration_ms, h[0].intensity), (0, 2000, 1.0));
+        assert_eq!(h[1].intensity, 0.25);
+        assert!(super::heatmap(&serde_json::json!({})).is_empty());
+    }
+}
+
+#[cfg(test)]
 mod date_tests {
     use super::parse_date;
 
@@ -904,3 +1043,4 @@ mod date_language_tests {
         }
     }
 }
+

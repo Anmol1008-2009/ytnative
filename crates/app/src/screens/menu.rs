@@ -71,6 +71,10 @@ enum Act {
     MoreFrom(String, String, String),
     User(UserAction),
     Comments(String),
+    /// A time written in a comment: the video beside the comments jumps there.
+    JumpTo(u64),
+    /// A comment's replies: (continuation, author).
+    Replies(String, String),
     /// A card's video: its info page (description, chapters).
     VideoInfo(String),
     /// The live chat of the live stream playing.
@@ -746,6 +750,15 @@ impl MenuScreen {
         m
     }
 
+    /// OK on a comment with times in it: a row per time ("Jump to 4:05") and its replies.
+    pub fn comment_times(entry: EntryId, times: &[u64], replies: Option<(String, String)>) -> Self {
+        let mut acts: Vec<(String, Act)> = times.iter().map(|&ms| (tr("Jump to {}").replace("{}", &ui::fmt_time(ms)), Act::JumpTo(ms))).collect();
+        if let Some((token, author)) = replies {
+            acts.push((tr("Replies").to_string(), Act::Replies(token, author)));
+        }
+        Self::make(entry, tr("Comment").to_string(), acts)
+    }
+
     /// Every speed SmartTube offers, the current one selected.
     pub fn speeds(entry: EntryId, cx: &Cx<'_, YtHost>) -> Self {
         let cur = if cx.views.player.rate > 0.0 { cx.views.player.rate } else { 1.0 };
@@ -1277,6 +1290,14 @@ impl MenuScreen {
             Act::Comments(v) => {
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
                 fx.push(Fx::Nav(NavOp::Present(YtArg::Comments(v.clone()))));
+            }
+            Act::JumpTo(ms) => {
+                fx.push(Fx::App(YtFx::JumpTo(*ms)));
+                fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
+            }
+            Act::Replies(token, author) => {
+                fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
+                fx.push(Fx::Nav(NavOp::Present(YtArg::Replies(token.clone(), author.clone()))));
             }
             Act::LiveChat => {
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));

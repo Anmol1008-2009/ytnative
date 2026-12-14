@@ -273,9 +273,25 @@ impl Machine<YtHost> for CommentsScreen {
                 let n = self.len(cx);
                 if let Some(i) = self.list.index(*e, n) {
                     let c = &cx.views.store.comments[&self.video_id].items[i];
-                    // Only comments that have replies open a thread; the rest do nothing.
-                    if let Some(token) = c.replies_continuation.as_ref().filter(|_| c.reply_count > 0) {
-                        fx.push(Fx::Nav(NavOp::Present(YtArg::Replies(token.clone(), c.author.clone()))));
+                    let replies = c.replies_continuation.as_ref().filter(|_| c.reply_count > 0).map(|t| (t.clone(), c.author.clone()));
+                    // Times written in it jump there in the video beside the panel.
+                    let dur = cx.views.player.duration_ms;
+                    let mut times: Vec<u64> = Vec::new();
+                    if over_player(cx) && !cx.views.player.live {
+                        for (_, ms) in yt_core::watch::time_tokens(&c.text) {
+                            if !times.contains(&ms) && (dur == 0 || ms < dur) {
+                                times.push(ms);
+                            }
+                        }
+                    }
+                    match (times.len(), replies) {
+                        (1, None) => {
+                            fx.push(Fx::App(YtFx::JumpTo(times[0])));
+                            fx.push(Fx::App(YtFx::Toast(crate::i18n::tr("Jumped to {}").replace("{}", &ui::fmt_time(times[0])))));
+                        }
+                        (0, Some((token, author))) => fx.push(Fx::Nav(NavOp::Present(YtArg::Replies(token, author)))),
+                        (0, None) => {}
+                        (_, replies) => fx.push(Fx::Nav(NavOp::Present(YtArg::CommentTimes(times, replies)))),
                     }
                 }
             }
@@ -434,7 +450,7 @@ impl Screen<YtHost> for CommentsScreen {
                 if ly + LINE < y0 - 8.0 || ly > y0 + view {
                     continue;
                 }
-                ui::text_raw(p, line, r.x + 20.0, ly, TEXT, ui::WHITE, ui::ALIGN_LEFT, false);
+                ui::text_times(p, f.measure, line, r.x + 20.0, ly, r.w - 40.0, TEXT, ui::WHITE);
             }
             if has_footer(cm) {
                 draw_footer(p, cm, r.x + 20.0, r.y + 40.0 + l.lines[i].len() as f32 * LINE + 2.0);

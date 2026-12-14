@@ -109,7 +109,7 @@ impl Machine<YtHost> for ChaptersScreen {
             ScreenEvent::Activate(e) => {
                 let ch = Self::chapters(cx);
                 if let Some(i) = self.list.index(*e, ch.len()) {
-                    fx.push(Fx::App(YtFx::SeekTo(ch[i].1)));
+                    fx.push(Fx::App(YtFx::JumpTo(ch[i].1)));
                     // A presented overlay closes with Dismiss (Pop would act on the player's stack).
                     fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
                 }

@@ -534,6 +534,8 @@ impl Machine<YtHost> for BrowseScreen {
             ScreenEvent::Mount => {
                 if !cx.views.store.signed_in && cx.views.store.settings.ask_sign_in {
                     fx.push(Fx::Nav(NavOp::Push(YtArg::SignInPrompt)));
+                } else if super::accounts::ask_who_now(cx) {
+                    fx.push(Fx::Nav(NavOp::Push(YtArg::WhoIsWatching)));
                 }
                 if cx.views.store.feed(&self.key()).is_none() {
                     fx.push(Fx::App(YtFx::Load(self.key())));

@@ -384,6 +384,8 @@ pub struct Settings {
     /// Signed out, the sign-in screen opens at start (off: the app is used without an account,
     /// signing in stays in Settings) (#45).
     pub ask_sign_in: bool,
+    /// "Who's watching?" at start when there is more than one account.
+    pub ask_who_is_watching: bool,
     pub controls_time: ControlsTime,
     pub ok_action: OkAction,
     /// CH+ / CH- in the player.
@@ -451,6 +453,8 @@ pub struct Settings {
     pub sb_skip_once: bool,
     /// Segment markers on the seek bar (all categories)...
     pub sb_markers: bool,
+    /// YouTube's "most replayed" graph above the seek bar while it has the focus.
+    pub most_replayed: bool,
     /// ...except these categories (API names: "sponsor", "intro", ...).
     pub sb_marker_hidden: Vec<String>,
     /// Segments shorter than this are not skipped (0 = all are).
@@ -618,6 +622,7 @@ impl Default for Settings {
             clock_on_pages: false,
             left_opens_sidebar: true,
             ask_sign_in: true,
+            ask_who_is_watching: true,
             controls_time: ControlsTime::Remaining,
             ok_action: OkAction::Controls,
             channel_keys: KeyPair::Video,
@@ -658,6 +663,7 @@ impl Default for Settings {
             sb_highlight: SbAction::Ask,
             sb_skip_once: true,
             sb_markers: true,
+            most_replayed: true,
             sb_marker_hidden: Vec::new(),
             sb_min_segment_ms: 5000,
             sb_excluded_channels: Vec::new(),

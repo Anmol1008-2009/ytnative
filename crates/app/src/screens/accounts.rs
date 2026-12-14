@@ -182,3 +182,193 @@ impl Screen<YtHost> for AccountsScreen {
         RenderStrategy::Page
     }
 }
+
+// ---------- "Who's watching?" at start ----------
+
+/// Asked once a run: the picker shows when the app starts, not each time Home comes back.
+static WHO_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The app was started for a video or a search (a phone's cast, a voice search): no picker.
+pub fn skip_who() {
+    WHO_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True the first time it is asked in a run, when the picker should show: on, signed in, and
+/// more than one account to pick from.
+pub fn ask_who_now(cx: &Cx<'_, YtHost>) -> bool {
+    let st = &cx.views.store;
+    st.settings.ask_who_is_watching
+        && st.signed_in
+        && st.accounts.len() >= 2
+        && !WHO_ASKED.swap(true, std::sync::atomic::Ordering::Relaxed)
+}
+
+const WHO_G: GroupId = GroupId(2);
+const WHO_BASE: u32 = 0x6100_0000;
+
+/// "Who's watching?": the accounts as big round pictures side by side, as YouTube's TV app asks
+/// at start. OK picks one (its password first, if it has one); BACK keeps the current one.
+pub struct WhoScreen {
+    entry: EntryId,
+}
+
+impl WhoScreen {
+    pub fn new(entry: EntryId) -> Self {
+        WhoScreen { entry }
+    }
+    fn key(&self, i: usize) -> FocusKey<u32> {
+        FocusKey { entry: self.entry, elem: WHO_BASE + i as u32 }
+    }
+    fn index(&self, e: u32, len: usize) -> Option<usize> {
+        e.checked_sub(WHO_BASE).map(|i| i as usize).filter(|&i| i < len)
+    }
+    /// The tiles' pitch and the first one's left edge: centred, narrower when there are many.
+    fn layout(len: usize) -> (f32, f32) {
+        let pitch = (1728.0 / len.max(1) as f32).min(300.0);
+        (pitch, 960.0 - pitch * len as f32 / 2.0)
+    }
+    /// The tile of account `i`: its picture and its name below.
+    fn tile(i: usize, len: usize) -> Rect {
+        let (pitch, x0) = Self::layout(len);
+        Rect::new(x0 + pitch * i as f32 + 10.0, 380.0, pitch - 20.0, 330.0)
+    }
+}
+
+impl Machine<YtHost> for WhoScreen {
+    type Ev = ScreenEvent<YtHost>;
+    fn step(&mut self, ev: &Self::Ev, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) -> Handled {
+        if let Some(a) = super::common::press_commit_as_activate(ev, cx, |_| true) {
+            return self.step(&a, cx, fx);
+        }
+        let accounts = &cx.views.store.accounts;
+        match ev {
+            ScreenEvent::Activate(e) => {
+                if let Some(a) = self.index(*e, accounts.len()).map(|i| &accounts[i]) {
+                    fx.push(Fx::Nav(NavOp::Pop));
+                    if !a.current {
+                        match yt_core::accounts::list().ok().and_then(|l| l.into_iter().find(|x| x.id == a.id)).and_then(|x| x.password) {
+                            Some(hash) if !hash.is_empty() => {
+                                fx.push(Fx::Nav(NavOp::Push(YtArg::Pin(crate::host::PinPurpose::SwitchAccount(a.id.clone(), hash)))))
+                            }
+                            _ => fx.push(Fx::App(YtFx::Act(UserAction::SwitchAccount(a.id.clone())))),
+                        }
+                    }
+                }
+                Handled::Yes
+            }
+            ScreenEvent::Async(_, YtMsg::Acted) | ScreenEvent::Uncover => {
+                fx.invalidate(plx_machine::present::Provenance::Lifecycle);
+                Handled::Yes
+            }
+            ScreenEvent::Input(_) => Handled::No,
+            _ => Handled::Yes,
+        }
+    }
+}
+
+impl Focusable<YtHost> for WhoScreen {
+    fn groups(&self, cx: &Cx<'_, YtHost>, out: &mut Vec<GroupSpec>) {
+        use plx_ui::screen::{AxisMask, EdgeRule, ElemKind, GroupKind, Seat};
+        out.push(GroupSpec {
+            id: WHO_G,
+            kind: GroupKind::Row { wrap: false },
+            seat: Seat::Remembered,
+            reachable: AxisMask::BOTH,
+            edge: [EdgeRule::Geometric; 4],
+            extent: Rect::new(96.0, 380.0, 1728.0, 330.0),
+            len: cx.views.store.accounts.len(),
+            elem: ElemKind::Control,
+        });
+    }
+    fn group_of(&self, _key: &u32, _cx: &Cx<'_, YtHost>) -> Option<GroupId> {
+        Some(WHO_G)
+    }
+    fn neighbour(&self, key: FocusKey<u32>, dir: Dir, cx: &Cx<'_, YtHost>) -> Step<u32> {
+        let len = cx.views.store.accounts.len();
+        let Some(i) = self.index(key.elem, len) else { return Step::Edge };
+        match dir {
+            Dir::Left if i > 0 => Step::Move(self.key(i - 1)),
+            Dir::Right if i + 1 < len => Step::Move(self.key(i + 1)),
+            _ => Step::Edge,
+        }
+    }
+    fn place(&self, key: &u32, cx: &Cx<'_, YtHost>, _at: At) -> Option<Placed> {
+        let len = cx.views.store.accounts.len();
+        let i = self.index(*key, len)?;
+        let r = Self::tile(i, len);
+        Some(Placed { rect: r, rest_rect: r, clip: Rect::new(0.0, 0.0, 1920.0, 1080.0), index: Some(i as u32) })
+    }
+    fn reconcile(&self, want: FocusKey<u32>, cx: &Cx<'_, YtHost>) -> FocusKey<u32> {
+        let accounts = &cx.views.store.accounts;
+        if self.index(want.elem, accounts.len()).is_some() {
+            want
+        } else {
+            self.key(accounts.iter().position(|a| a.current).unwrap_or(0))
+        }
+    }
+    fn seat(&self, _g: GroupId, _from: Placed, cx: &Cx<'_, YtHost>) -> FocusKey<u32> {
+        self.key(cx.views.store.accounts.iter().position(|a| a.current).unwrap_or(0))
+    }
+}
+
+impl Screen<YtHost> for WhoScreen {
+    fn name(&self) -> &'static str {
+        "who"
+    }
+    fn state(&self) -> &dyn LogicalState {
+        &State
+    }
+    fn crumb(&self, _cx: &Cx<'_, YtHost>) -> Option<Cow<'_, str>> {
+        None
+    }
+    fn prepare(&mut self, _b: &mut Budget, _cx: &Cx<'_, YtHost>) {}
+    fn draw(&mut self, f: &mut DrawFrame<'_, '_, YtHost>) {
+        let p = f.painter;
+        let cx = f.cx;
+        let m = f.measure;
+        ui::text(p, "Who's watching?", 960.0, 200.0, 56, ui::WHITE, ui::ALIGN_CENTER, true);
+        let accounts = &cx.views.store.accounts;
+        let len = accounts.len();
+        let focus = cx.focus.current.filter(|k| k.entry == self.entry).and_then(|k| self.index(k.elem, len));
+        for (i, a) in accounts.iter().enumerate() {
+            let r = Self::tile(i, len);
+            let hot = focus == Some(i);
+            let d = (r.w - 40.0).min(180.0);
+            let c = Rect::new(r.x + (r.w - d) / 2.0, r.y + 20.0, d, d);
+            if hot {
+                // A white ring round the focused one.
+                ui::fill(p, Rect::new(c.x - 10.0, c.y - 10.0, d + 20.0, d + 20.0), d / 2.0 + 10.0, ui::WHITE);
+                let (r0, g0, b0) = ui::bg_rgb();
+                ui::fill(p, Rect::new(c.x - 4.0, c.y - 4.0, d + 8.0, d + 8.0), d / 2.0 + 4.0, [r0, g0, b0, 1.0]);
+            }
+            let tex = a.avatar.as_deref().map_or(0, |url| plx_ui::tex::resolve_wh_on(0, url, 0, 0, false).0);
+            if tex != 0 {
+                p.tex_uv(tex, [0.0, 0.0, 1.0, 1.0], c, d / 2.0, ui::dimmed(if hot { ui::WHITE } else { [0.75, 0.75, 0.75, 1.0] }));
+            } else {
+                // No picture (yet): the name's first letter on a coloured disc, as YouTube does.
+                ui::fill(p, c, d / 2.0, ui::accent());
+                let initial: String = a.name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+                ui::text_raw(p, &initial, c.x + d / 2.0, c.y + d / 2.0 - 40.0, 64, ui::WHITE, ui::ALIGN_CENTER, true);
+            }
+            let ink = if hot { ui::WHITE } else { ui::DIM };
+            let ny = c.y + d + 28.0;
+            let tw = ui::text_width(m, &a.name, 30, hot);
+            if tw <= r.w {
+                ui::text_raw(p, &a.name, r.x + r.w / 2.0, ny, 30, ink, ui::ALIGN_CENTER, hot);
+            } else if hot {
+                ui::glide(p, m, &a.name, r.x, ny, r.w, 30, ink, true, ui::GLIDE_LIST_LABEL);
+            } else {
+                ui::text_cut(p, m, &a.name, r.x, ny, r.w, 30, ink, ui::ALIGN_LEFT, false);
+            }
+            if a.kids {
+                ui::text(p, "Kids", r.x + r.w / 2.0, ny + 44.0, 24, ui::DIM, ui::ALIGN_CENTER, false);
+            }
+            ui::stop(f, self.key(i), r, Rect::new(0.0, 0.0, 1920.0, 1080.0));
+        }
+        ui::text(p, "BACK keeps the current account", 960.0, 900.0, 26, ui::FAINT, ui::ALIGN_CENTER, false);
+        super::common::toast(p, cx);
+    }
+    fn render(&self) -> RenderStrategy {
+        RenderStrategy::Page
+    }
+}

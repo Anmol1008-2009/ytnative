@@ -73,6 +73,11 @@ pub enum YtArg {
     /// Pick another user (a click on the sidebar's account row): only the accounts, switching
     /// at once. Adding and removing them is the Accounts page (a held OK on that row).
     AccountsSwitch,
+    /// "Who's watching?" at start: the accounts as big pictures, as YouTube's TV app asks.
+    WhoIsWatching,
+    /// OK on a comment with times in it: jump to one of them, or open its replies
+    /// (replies continuation, author).
+    CommentTimes(Vec<u64>, Option<(String, String)>),
     Comments(String),
     /// Replies to one comment: (replies continuation, parent author).
     Replies(String, String),
@@ -115,6 +120,8 @@ impl ScreenArg for YtArg {
             YtArg::PlayerMenu => 8,
             YtArg::Accounts => 9,
             YtArg::AccountsSwitch => 42,
+            YtArg::WhoIsWatching => 43,
+            YtArg::CommentTimes(..) => 44,
             YtArg::Comments(_) => 10,
             YtArg::SearchFilters(_) => 11,
             YtArg::Replies(..) => 12,
@@ -299,6 +306,9 @@ pub enum YtFx {
     OkInPlayer,
     SeekBy(i64),
     SeekTo(u64),
+    /// A jump the viewer picked (a time in a comment or the description, a chapter): a
+    /// SponsorBlock segment it lands in plays instead of being skipped at once.
+    JumpTo(u64),
     SetSpeed(f32),
     /// OK's "Toggle speed": 1.0 <-> the last other speed chosen.
     ToggleSpeed,
@@ -421,6 +431,8 @@ impl Mounter<YtHost> for Mount {
             YtArg::UpdatePrompt => Box::new(screens::menu::MenuScreen::update(entry)),
             YtArg::Accounts => Box::new(screens::accounts::AccountsScreen::new(entry)),
             YtArg::AccountsSwitch => Box::new(screens::accounts::AccountsScreen::switcher(entry)),
+            YtArg::WhoIsWatching => Box::new(screens::accounts::WhoScreen::new(entry)),
+            YtArg::CommentTimes(times, replies) => Box::new(screens::menu::MenuScreen::comment_times(entry, times, replies.clone())),
             YtArg::Comments(v) => Box::new(screens::comments::CommentsScreen::new(entry, v.clone(), None)),
             YtArg::Replies(token, author) => Box::new(screens::comments::CommentsScreen::new(entry, token.clone(), Some(author.clone()))),
             YtArg::Info => Box::new(screens::info::InfoScreen::new(entry, None)),
@@ -3157,6 +3169,13 @@ impl Rig<YtHost> for AppRig {
             }
             YtFx::SeekBy(ms) => self.player.seek_by(ms),
             YtFx::SeekTo(ms) => self.player.seek_to(ms),
+            YtFx::JumpTo(ms) => {
+                let settings = &self.store.settings;
+                self.sb.chosen_where(&self.raw_extras.segments, ms, |s| sb_action(settings, &s.category) != crate::settings::SbAction::Off);
+                // An offered skip of the segment left behind goes with it.
+                self.sb_offer = None;
+                self.player.seek_to(ms);
+            }
             YtFx::SetSpeed(r) => {
                 self.player.set_rate(r);
                 self.remember_speed(r);

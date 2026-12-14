@@ -343,6 +343,18 @@ impl SkipTracker {
     }
 
     /// Mark a segment as handled without acting (e.g. the user declined the "skip?" prompt).
+    /// Playback was taken to `pos_ms` on purpose (a time in a comment, a chapter): the segment
+    /// it lands in (as [`check_where`](Self::check_where) would pick it) plays instead of being
+    /// skipped at once. Leaving it and coming back acts on it again.
+    pub fn chosen_where(&mut self, segments: &[Segment], pos_ms: u64, wanted: impl Fn(&Segment) -> bool) {
+        let min = self.min_duration_ms;
+        self.inside = segments
+            .iter()
+            .filter(|s| s.is_ranged() && s.duration_ms() >= min && s.start_ms <= pos_ms && pos_ms < s.end_ms && wanted(s))
+            .max_by_key(|s| s.end_ms)
+            .map(|s| s.uuid.clone());
+    }
+
     pub fn mark_done(&mut self, seg: &Segment) {
         self.done.insert(seg.uuid.clone());
     }
@@ -379,6 +391,23 @@ mod tests {
         let json = format!(r#"[{{"videoID":"other","hash":"x","segments":[]}},{{"videoID":"abc","hash":"y","segments":{PLAIN}}}]"#);
         assert_eq!(parse_hashed(&json, "abc").unwrap().len(), 6);
         assert!(parse_hashed(&json, "nope").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_time_chosen_inside_a_segment_plays_it() {
+        let s = parse_segments(PLAIN).unwrap();
+        let mut t = SkipTracker::new(true);
+        // A jump to 0:40 (a comment's time) lands in the sponsor: it plays.
+        t.chosen_where(&s, 40_000, |_| true);
+        assert!(t.check(&s, 40_000).is_none());
+        assert!(t.check(&s, 50_000).is_none());
+        // Out of it and back in by playing: skipped again.
+        assert!(t.check(&s, 70_000).is_none());
+        assert_eq!(t.check(&s, 31_000).unwrap().uuid, "u2");
+        // A jump outside every segment changes nothing.
+        let mut u = SkipTracker::new(true);
+        u.chosen_where(&s, 20_000, |_| true);
+        assert_eq!(u.check(&s, 31_000).unwrap().uuid, "u2");
     }
 
     #[test]

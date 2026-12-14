@@ -335,6 +335,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Opt("Fast-forward / rewind buttons", |s| s.ff_keys.label().into(), |s, d| s.ff_keys = cycle(KeyPair::ALL, s.ff_keys, d)),
             Opt("Confirm seeking with OK", |s| on_off(s.seek_confirm), |s, _| s.seek_confirm = !s.seek_confirm),
             Opt("Show the chapter's name", |s| on_off(s.chapter_notification), |s, _| s.chapter_notification = !s.chapter_notification),
+            Opt("Most replayed graph above the seek bar", |s| on_off(s.most_replayed), |s, _| s.most_replayed = !s.most_replayed),
             Opt("Hide controls after", |s| if s.hud_timeout_secs == 0 { "Never".into() } else { secs_label(s.hud_timeout_secs) }, |s, d| {
                 s.hud_timeout_secs = cycle(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], s.hud_timeout_secs, d)
             }),
@@ -603,6 +604,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Action("Accounts (switch, add, remove)", |fx| fx.push(Fx::Nav(NavOp::Push(YtArg::Accounts)))),
             Action("Sign in with a code", |fx| fx.push(Fx::Nav(NavOp::Push(YtArg::SignIn)))),
             Opt("Ask to sign in at start", |s| on_off(s.ask_sign_in), |s, _| s.ask_sign_in = !s.ask_sign_in),
+            Opt("Ask who's watching at start", |s| on_off(s.ask_who_is_watching), |s, _| s.ask_who_is_watching = !s.ask_who_is_watching),
             Action("Sign out", |fx| {
                 fx.push(Fx::App(YtFx::SignOut));
                 fx.push(Fx::App(YtFx::Toast("Signed out".into())));

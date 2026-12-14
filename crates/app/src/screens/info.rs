@@ -107,8 +107,22 @@ impl InfoScreen {
         self.scroll = (self.scroll + lines).clamp(0.0, self.max_scroll());
         fx.invalidate(plx_machine::present::Provenance::Input);
     }
+    /// The chapters, or without them the times written in the description (with the words of
+    /// their lines), within the video.
     fn chapters<'a>(&self, cx: &Cx<'a, YtHost>) -> Vec<(String, u64)> {
-        self.watch(cx).map(|w| w.chapters.iter().map(|c| (c.title.clone(), c.start_ms)).collect()).unwrap_or_default()
+        let Some(w) = self.watch(cx) else { return Vec::new() };
+        if !w.chapters.is_empty() {
+            return w.chapters.iter().map(|c| (c.title.clone(), c.start_ms)).collect();
+        }
+        let dur = match &self.video {
+            None => cx.views.player.duration_ms,
+            Some(_) => 0,
+        };
+        yt_core::watch::times_in(&w.description).into_iter().filter(|(ms, _)| dur == 0 || *ms < dur).map(|(ms, label)| (label, ms)).collect()
+    }
+    /// The list holds the description's times, not chapters.
+    fn only_times(&self, cx: &Cx<'_, YtHost>) -> bool {
+        self.watch(cx).is_some_and(|w| w.chapters.is_empty())
     }
 }
 
@@ -159,7 +173,7 @@ impl Machine<YtHost> for InfoScreen {
                 if let Some(i) = self.list.index(*e, ch.len()) {
                     match &self.video {
                         None => {
-                            fx.push(Fx::App(YtFx::SeekTo(ch[i].1)));
+                            fx.push(Fx::App(YtFx::JumpTo(ch[i].1)));
                             fx.push(Fx::Nav(NavOp::Pop));
                         }
                         // A card's video: it starts at the chapter, in place of this page.
@@ -291,7 +305,7 @@ impl Screen<YtHost> for InfoScreen {
         let total = self.wrapped.as_ref().map_or(0, |(_, l)| l.len());
         if let Some((_, lines)) = &self.wrapped {
             for (i, line) in lines.iter().skip(first).take(vis).enumerate() {
-                ui::text_cut(p, m, line, 80.0, DESC_TOP + i as f32 * LINE_H, col_w, DESC_SIZE, ui::WHITE, ui::ALIGN_LEFT, false);
+                ui::text_times(p, m, line, 80.0, DESC_TOP + i as f32 * LINE_H, col_w, DESC_SIZE, ui::WHITE);
             }
         }
         if total > vis {
@@ -313,7 +327,8 @@ impl Screen<YtHost> for InfoScreen {
         } else if ch.is_empty() {
             ui::text(p, "No chapters", 1180.0, 190.0, 28, ui::FAINT, ui::ALIGN_LEFT, false);
         } else {
-            ui::text(p, "Chapters", 1180.0, 130.0, 30, ui::WHITE, ui::ALIGN_LEFT, true);
+            let head = if self.only_times(cx) { "Times in the description" } else { "Chapters" };
+            ui::text(p, head, 1180.0, 130.0, 30, ui::WHITE, ui::ALIGN_LEFT, true);
             let cur = self.position(cx).and_then(|pos| ch.iter().rposition(|c| c.1 <= pos));
             let rows: Vec<Row> = ch
                 .iter()

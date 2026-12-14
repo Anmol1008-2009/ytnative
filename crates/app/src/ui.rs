@@ -570,6 +570,34 @@ pub(crate) fn dimmed(col: [f32; 4]) -> [f32; 4] {
     [col[0] * k, col[1] * k, col[2] * k, col[3]]
 }
 
+/// The colour of a time in a comment or a description (a link, as YouTube draws it).
+pub const TIME_LINK: [f32; 4] = [0.45, 0.72, 1.0, 1.0];
+
+/// One line of a comment or a description at (x, y), its times ("4:05") in [`TIME_LINK`]: the
+/// ones OK jumps to. Cut with a fade at `w` as [`text_cut`] does.
+#[allow(clippy::too_many_arguments)]
+pub fn text_times(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f32, y: f32, w: f32, size: i32, col: [f32; 4]) {
+    let toks = yt_core::watch::time_tokens(s);
+    if toks.is_empty() {
+        text_cut(p, m, s, x, y, w, size, col, ALIGN_LEFT, false);
+        return;
+    }
+    let mut at = 0;
+    let mut cx = x;
+    let mut piece = |t: &str, ink: [f32; 4], cx: &mut f32| {
+        if t.is_empty() || *cx >= x + w {
+            return;
+        }
+        *cx += text_cut(p, m, t, *cx, y, x + w - *cx, size, ink, ALIGN_LEFT, false);
+    };
+    for (r, _) in &toks {
+        piece(&s[at..r.start], col, &mut cx);
+        piece(&s[r.clone()], TIME_LINK, &mut cx);
+        at = r.end;
+    }
+    piece(&s[at..], col, &mut cx);
+}
+
 /// Draws `s` with its top-left (or anchor edge per `align`) at x,y. Returns the text width.
 pub fn text(p: Painter, s: &str, x: f32, y: f32, size: i32, col: [f32; 4], align: i32, bold: bool) -> f32 {
     let col = dimmed(col);

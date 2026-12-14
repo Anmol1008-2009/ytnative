@@ -562,6 +562,11 @@ pub fn hdr_playing(st: &crate::player::Status) -> bool {
 
 /// `col` as drawn under the current [`HdrDim`]: bright ink is scaled down; dark scrims stay as
 /// they are (made more opaque, the controls' see-through shade turned solid black over HDR).
+/// How far the interface is dimmed now (1.0: not at all), for a cached picture's key.
+pub(crate) fn dim_level() -> f32 {
+    UI_DIM.with(|d| d.get())
+}
+
 pub(crate) fn dimmed(col: [f32; 4]) -> [f32; 4] {
     let k = UI_DIM.with(|d| d.get());
     if k >= 1.0 || col[0].max(col[1]).max(col[2]) < 0.12 {

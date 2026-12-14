@@ -293,38 +293,65 @@ fn draw_most_replayed(p: plx_ui::Painter, bar: Rect, height: f32, heat: &[yt_cor
     if heat.len() < 2 || duration_ms == 0 {
         return;
     }
-    // The intensity at a time: straight lines between the stretches' middles.
+    // The intensity at a time: a Catmull-Rom curve through the stretches' middles (a soft curve,
+    // as YouTube draws it, not a line with a corner at each of the hundred points).
     let at = |ms: f32| -> f32 {
         let mid = |m: &yt_core::watch::HeatMarker| m.start_ms as f32 + m.duration_ms as f32 / 2.0;
+        let n = heat.len();
         let i = heat.partition_point(|m| mid(m) <= ms);
         if i == 0 {
             return heat[0].intensity;
         }
-        if i >= heat.len() {
-            return heat[heat.len() - 1].intensity;
+        if i >= n {
+            return heat[n - 1].intensity;
         }
-        let (a, b) = (&heat[i - 1], &heat[i]);
-        let t = ((ms - mid(a)) / (mid(b) - mid(a)).max(1.0)).clamp(0.0, 1.0);
-        a.intensity + (b.intensity - a.intensity) * t
+        let v = |j: usize| heat[j.min(n - 1)].intensity;
+        let (p0, p1, p2, p3) = (v(i.saturating_sub(2)), v(i - 1), v(i), v(i + 1));
+        let t = ((ms - mid(&heat[i - 1])) / (mid(&heat[i]) - mid(&heat[i - 1])).max(1.0)).clamp(0.0, 1.0);
+        let (t2, t3) = (t * t, t * t * t);
+        let y = 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * (p1 - p2) + p3 - p0) * t3);
+        y.clamp(0.0, 1.0)
     };
     let ranged: Vec<_> = segments.into_iter().flatten().filter(|s| s.is_ranged()).collect();
     let base = bar.y - 3.0;
-    const STEP: f32 = 4.0;
-    let mut x = bar.x;
-    while x < bar.x + bar.w {
-        let w = STEP.min(bar.x + bar.w - x);
-        let ms = (x + w / 2.0 - bar.x) / bar.w * duration_ms as f32;
-        let h = 2.0 + (height - 2.0) * at(ms);
-        let col = match ranged.iter().find(|s| (s.start_ms as f32..s.end_ms as f32).contains(&ms)) {
-            Some(seg) => {
-                let c = yt_core::ext::sponsorblock::colour(&seg.category);
-                [((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0, 0.6 * k]
+    // Everything the picture shows, for the cached texture's key.
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for m in heat {
+            (m.start_ms, m.duration_ms, m.intensity.to_bits()).hash(&mut h);
+        }
+        for s in &ranged {
+            (s.start_ms, s.end_ms, &s.category).hash(&mut h);
+        }
+        (duration_ms, focused, ui::dim_level().to_bits()).hash(&mut h);
+        [bar.x, bar.w, base, height].map(f32::to_bits).hash(&mut h);
+        h.finish()
+    };
+    let area = Rect::new(bar.x, base - height - 1.0, bar.w, height + 1.0);
+    // One pixel wide columns; the top pixel of each is as opaque as the height reaches into it,
+    // so the curve's edge is smooth. Thousands of rects: drawn once into a texture per key.
+    p.cached_region(Some(key), area, |p| {
+        let mut x = bar.x;
+        while x < bar.x + bar.w {
+            let ms = (x + 0.5 - bar.x) / bar.w * duration_ms as f32;
+            let h = 2.0 + (height - 2.0) * at(ms);
+            let col = match ranged.iter().find(|s| (s.start_ms as f32..s.end_ms as f32).contains(&ms)) {
+                Some(seg) => {
+                    let c = yt_core::ext::sponsorblock::colour(&seg.category);
+                    [((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0, 0.6 * k]
+                }
+                None => [1.0, 1.0, 1.0, 0.3 * k],
+            };
+            let full = h.floor();
+            ui::fill(p, Rect::new(x, base - full, 1.0, full), 0.0, col);
+            let frac = h - full;
+            if frac > 0.02 {
+                ui::fill(p, Rect::new(x, base - full - 1.0, 1.0, 1.0), 0.0, [col[0], col[1], col[2], col[3] * frac]);
             }
-            None => [1.0, 1.0, 1.0, 0.3 * k],
-        };
-        ui::fill(p, Rect::new(x, base - h, w, h), 0.0, ui::dimmed(col));
-        x += STEP;
-    }
+            x += 1.0;
+        }
+    });
 }
 const BAR_Y: f32 = 900.0;
 const ROW_B_Y: f32 = 930.0;

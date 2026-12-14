@@ -796,11 +796,13 @@ fn main() {
             }
             // Deep links: a cold launch's or a relaunch's parameters (`v`, `contentTarget`, a search).
             // Held until the root (Browse) is mounted, so BACK from a linked video lands on Home.
-            links.extend(plx_platform::tv::launch::take_all());
+            let fresh = plx_platform::tv::launch::take_all();
             // Started (or brought back) to play or search something: no "Who's watching?" first.
-            if !links.is_empty() {
+            // Not for any payload: webOS starts the app with one even from the home screen.
+            if fresh.iter().any(|raw| deeplink(raw).is_some()) {
                 screens::accounts::skip_who();
             }
+            links.extend(fresh);
             let ready = d.top_screen().is_some();
             for raw in if ready { std::mem::take(&mut links) } else { Vec::new() } {
                 // A link (cast, voice search) is activity: it wakes a blanked screen.
@@ -1520,6 +1522,8 @@ mod deeplink_tests {
         assert_eq!(v(r#"{"contentTarget":"https://youtu.be/aqz-KE-bpKQ?t=1"}"#), "aqz-KE-bpKQ");
         assert!(matches!(deeplink(r#"{"contentTarget":"search_query=big+buck%20bunny"}"#), Some(Link::Search(q)) if q == "big buck bunny"));
         assert!(deeplink(r#"{"parameters":{}}"#).is_none());
+        // What webOS hands a start from the home screen: not a link, so "Who's watching?" stays.
+        assert!(deeplink(r#"{"event":"launch","reason":"com.webos.app.home","appId":"io.github.danzig666.ytnative","parameters":{},"interfaceVersion":2}"#).is_none());
     }
 }
 

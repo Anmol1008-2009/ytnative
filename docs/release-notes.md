@@ -4,3 +4,4 @@
 - New: a channel's page has Home, Latest, Popular and Oldest views next to Subscribe, and opens on its newest videos (#66, thanks @cchrkk)
 - New: YouTube Kids profiles of a signed-in account show up in the account list and can be picked like any account. A kids profile gets its own home, subscriptions and history from YouTube Kids; rating, subscribing, comments and the sections YouTube Kids doesn't have are left out
 - New: account pictures in the sidebar and the account list, the kids profiles' too
+- New: the brand accounts of a signed-in account show up in the account list too, with their own home, subscriptions and history

@@ -473,8 +473,9 @@ enum Work {
     /// A block of the play queue's playlist loaded by position (a long playlist shuffled by
     /// blocks), for the queue `gen` it was asked for.
     QueueBlock { gen: u64, playlist_id: String, block: usize, result: Result<Vec<yt_core::model::Item>, String> },
-    /// The sign-ins' YouTube Kids profiles were looked up (true: the account list changed).
-    KidsSynced(bool),
+    /// The sign-ins' identities (brand accounts, kids profiles) were looked up (true: the
+    /// account list changed).
+    IdentitiesSynced(bool),
     /// A live chat request's answer, for the polling generation that asked.
     /// `Ok(None)`: the video has no live chat.
     LiveChat { gen: u64, page: Result<Option<yt_core::live_chat::LiveChatPage>, String> },
@@ -625,8 +626,8 @@ pub struct AppRig {
     quality_pick: Option<(String, u32)>,
     /// The account's missing name was looked up again once this run (see Work::Page).
     name_refreshed: bool,
-    /// The sign-ins' YouTube Kids profiles were looked up this run, or since the last sign-in.
-    kids_synced: bool,
+    /// The sign-ins' identities were looked up this run, or since the last sign-in.
+    identities_synced: bool,
     /// The playlist the current video was started with.
     current_playlist: Option<String>,
     /// "Play without history": asked for the next Play of this video / the one playing so.
@@ -736,7 +737,7 @@ impl AppRig {
             quality_cap: None,
             quality_pick: None,
             name_refreshed: false,
-            kids_synced: false,
+            identities_synced: false,
             current_playlist: None,
             audio_choice: None,
             last_key_ms: 0,
@@ -1741,13 +1742,14 @@ impl AppRig {
                             self.name_refreshed = true;
                             self.refresh_accounts();
                         }
-                        // Once Home has come, the sign-ins' YouTube Kids profiles are looked up
-                        // (each becomes an account of its own, as in YouTube's own picker).
-                        if !self.kids_synced && self.store.signed_in && key == FeedKey::Section(Section::Home) {
-                            self.kids_synced = true;
-                            self.spawn(addr.to, "kids profiles", |s| {
-                                Work::KidsSynced(with_session(s, |s| yt_core::accounts::sync_kids(&s.http, &s.cfg)).unwrap_or_else(|e| {
-                                    crate::log(&format!("kids profiles: {e:#}"));
+                        // Once Home has come, the sign-ins' brand accounts and YouTube Kids
+                        // profiles are looked up (each becomes an account of its own, as in
+                        // YouTube's own picker).
+                        if !self.identities_synced && self.store.signed_in && key == FeedKey::Section(Section::Home) {
+                            self.identities_synced = true;
+                            self.spawn(addr.to, "account identities", |s| {
+                                Work::IdentitiesSynced(with_session(s, |s| yt_core::accounts::sync_identities(&s.http, &s.cfg)).unwrap_or_else(|e| {
+                                    crate::log(&format!("account identities: {e:#}"));
                                     false
                                 }))
                             });
@@ -1880,8 +1882,8 @@ impl AppRig {
                     self.store.toast(msg, now_ms);
                     out.push((addr, YtMsg::Acted));
                 }
-                Work::KidsSynced(changed) => {
-                    crate::log(&format!("kids profiles: looked up (list changed: {changed})"));
+                Work::IdentitiesSynced(changed) => {
+                    crate::log(&format!("account identities: looked up (list changed: {changed})"));
                     if changed {
                         let current = |r: &Self| r.store.accounts.iter().find(|a| a.current).map(|a| a.id.clone());
                         let before = current(self);
@@ -1894,7 +1896,7 @@ impl AppRig {
                 }
                 Work::SignIn(run, s) => {
                     if let SignIn::Done(_) = &s {
-                        self.kids_synced = false;
+                        self.identities_synced = false;
                         self.account_changed();
                     }
                     // A cancelled run's late news must not overwrite the current run's screen.

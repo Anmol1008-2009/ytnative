@@ -66,9 +66,10 @@ impl Account {
 pub struct Store {
     pub current: Option<String>,
     pub accounts: Vec<Account>,
-    /// Kids profiles removed by hand: [`sync_kids`] does not bring them back.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub removed_kids: Vec<String>,
+    /// Identities (brand accounts, kids profiles) removed by hand: [`sync_identities`] does not
+    /// bring them back until the next sign-in.
+    #[serde(default, alias = "removed_kids", skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 /// One entry of `account/accounts_list`.
@@ -214,19 +215,16 @@ impl Store {
     /// remaining one without a password becomes current, or none (signed out) when all have one.
     pub fn remove(&mut self, id: &str) -> bool {
         let Some(gone) = self.get(id).cloned() else { return false };
-        match &gone.persona_id {
-            Some(p) => {
-                if !self.removed_kids.contains(p) {
-                    self.removed_kids.push(p.clone());
-                }
+        let refresh = &gone.token.refresh_token;
+        let others = self.accounts.iter().any(|a| a.id != id && a.persona_id.is_none() && &a.token.refresh_token == refresh);
+        if gone.persona_id.is_some() || others {
+            // Another identity of the sign-in stays: this one is not brought back by itself.
+            if !self.removed.contains(&gone.id) {
+                self.removed.push(gone.id.clone());
             }
+        } else {
             // The last identity of a sign-in takes its kids profiles along (they use its token).
-            None => {
-                let refresh = &gone.token.refresh_token;
-                if !self.accounts.iter().any(|a| a.id != id && a.persona_id.is_none() && &a.token.refresh_token == refresh) {
-                    self.accounts.retain(|a| !(a.persona_id.is_some() && &a.token.refresh_token == refresh));
-                }
-            }
+            self.accounts.retain(|a| !(a.persona_id.is_some() && &a.token.refresh_token == refresh));
         }
         let before = self.accounts.len();
         self.accounts.retain(|a| a.id != id);
@@ -465,8 +463,8 @@ pub fn add(http: &reqwest::blocking::Client, cfg: &TvConfig, token: Token) -> Re
     // Drop a placeholder entry for the same token (e.g. a migrated token.json).
     let local = local_id(&token);
     let ids: Vec<Identity> = ids.into_iter().filter(|i| i.persona_id.is_none()).collect();
-    // A fresh sign-in brings back the kids profiles removed by hand before.
-    s.removed_kids.clear();
+    // A fresh sign-in brings back the identities removed by hand before.
+    s.removed.clear();
     let a = match ids.iter().find(|i| i.selected).or(ids.first()) {
         Some(i) => {
             s.remove(&local);
@@ -536,13 +534,14 @@ pub fn fill_profile(http: &reqwest::blocking::Client, cfg: &TvConfig, id: &str) 
     Ok(new)
 }
 
-// ---------- YouTube Kids profiles ----------
+// ---------- the identities of a sign-in ----------
 
-/// Adds the YouTube Kids profiles of every stored sign-in as accounts of their own (as the
-/// YouTube app's account picker lists them), updates their names and pictures, and drops the
-/// ones YouTube no longer lists. A kids profile removed by hand stays away. Never changes the
-/// current account unless it was a profile that went away. True when the list changed.
-pub fn sync_kids(http: &reqwest::blocking::Client, cfg: &TvConfig) -> Result<bool> {
+/// Adds every identity of each stored sign-in (its own channel, its brand accounts and its
+/// YouTube Kids profiles) as an account of its own, as the YouTube app's account picker lists
+/// them; updates their names and pictures, and drops the ones YouTube no longer lists. One
+/// removed by hand stays away until the next sign-in. Never changes the current account (the
+/// one in use stays even when YouTube no longer lists it). True when the list changed.
+pub fn sync_identities(http: &reqwest::blocking::Client, cfg: &TvConfig) -> Result<bool> {
     // One account per sign-in (the identities share the refresh token).
     let owners: Vec<String> = {
         let _g = lock();
@@ -562,25 +561,29 @@ pub fn sync_kids(http: &reqwest::blocking::Client, cfg: &TvConfig) -> Result<boo
     let mut changed = false;
     for owner in owners {
         let Some(a) = resolve(http, Some(&owner))? else { continue };
-        let kids: Vec<Identity> = match identities(http, cfg, &a.token) {
-            Ok(ids) => ids.into_iter().filter(|i| i.persona_id.is_some()).collect(),
+        let ids: Vec<Identity> = match identities(http, cfg, &a.token) {
+            Ok(ids) => ids.into_iter().filter(|i| !i.id.is_empty() && !i.disabled).collect(),
             Err(e) => {
-                eprintln!("[accounts] kids profiles: {e:#}");
+                eprintln!("[accounts] identities: {e:#}");
                 continue;
             }
         };
+        if ids.is_empty() {
+            continue;
+        }
         let _g = lock();
         let mut s = Store::load()?;
         let before = s.clone();
         let refresh = a.token.refresh_token.clone();
-        // Profiles YouTube no longer lists for this sign-in.
+        // Identities YouTube no longer lists for this sign-in (not the one asked with, nor one
+        // still without its profile: its id is a local one).
         let gone: Vec<String> = s
             .accounts
             .iter()
-            .filter(|x| x.persona_id.is_some() && x.token.refresh_token == refresh)
-            .filter(|x| !kids.iter().any(|k| k.persona_id == x.persona_id))
-            // The profile in use stays until another is picked: the TV does not turn into the
-            // parent's account on its own.
+            .filter(|x| x.token.refresh_token == refresh && x.id != owner && !x.id.starts_with("local-"))
+            .filter(|x| !ids.iter().any(|i| i.id == x.id))
+            // The account in use stays until another is picked: the TV does not turn into
+            // another account on its own.
             .filter(|x| s.current.as_deref() != Some(x.id.as_str()))
             .map(|x| x.id.clone())
             .collect();
@@ -588,12 +591,11 @@ pub fn sync_kids(http: &reqwest::blocking::Client, cfg: &TvConfig) -> Result<boo
             s.accounts.retain(|x| x.id != id);
         }
         let token = s.accounts.iter().find(|x| x.token.refresh_token == refresh).map(|x| x.token.clone()).unwrap_or(a.token.clone());
-        for k in &kids {
-            let pid = k.persona_id.clone().unwrap_or_default();
-            if s.removed_kids.contains(&pid) {
+        for i in &ids {
+            if s.removed.contains(&i.id) {
                 continue;
             }
-            let mut new = account_from(k, token.clone());
+            let mut new = account_from(i, token.clone());
             match s.get_mut(&new.id) {
                 Some(old) => {
                     new.password = old.password.take();
@@ -809,9 +811,11 @@ mod tests {
         crate::paths::set_data_dir(d.clone());
         let http = crate::net::builder().timeout(std::time::Duration::from_secs(30)).build().unwrap();
         let cfg = crate::bootstrap::fetch(&http).unwrap();
-        sync_kids(&http, &cfg).unwrap();
-        assert!(!sync_kids(&http, &cfg).unwrap(), "nothing new the second time");
-        let kids: Vec<Account> = list().unwrap().into_iter().filter(|a| a.is_kids()).collect();
+        sync_identities(&http, &cfg).unwrap();
+        assert!(!sync_identities(&http, &cfg).unwrap(), "nothing new the second time");
+        let all = list().unwrap();
+        println!("accounts: {} ({} brand, {} kids)", all.len(), all.iter().filter(|a| a.page_id.is_some()).count(), all.iter().filter(|a| a.is_kids()).count());
+        let kids: Vec<Account> = all.into_iter().filter(|a| a.is_kids()).collect();
         if kids.is_empty() {
             eprintln!("skipping: the test sign-in has no kids profiles");
             return;
@@ -828,7 +832,7 @@ mod tests {
         assert!(s.resolve(&vid).is_ok());
         // Removed by hand: not brought back.
         remove(&kids[0].id).unwrap();
-        assert!(!sync_kids(&http, &cfg).unwrap());
+        assert!(!sync_identities(&http, &cfg).unwrap());
         assert!(list().unwrap().iter().all(|a| a.id != kids[0].id));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -861,29 +865,31 @@ mod tests {
     }
 
     #[test]
-    fn a_kids_profile_removed_by_hand_is_remembered() {
+    fn an_identity_removed_by_hand_is_remembered() {
         let mut s = Store::default();
         s.upsert(acct("me", "r"));
         s.upsert(Account { persona_id: Some("k1".into()), ..acct("k1", "r") });
         assert!(s.get("k1").unwrap().is_kids());
         assert!(s.remove("k1"));
-        assert_eq!(s.removed_kids, vec!["k1".to_string()]);
-        assert!(s.remove("me"));
-        assert_eq!(s.removed_kids, vec!["k1".to_string()], "only kids profiles are remembered");
-        // The last identity of a sign-in takes its kids profiles along; another sign-in's stay.
-        s.upsert(acct("me", "r"));
+        assert_eq!(s.removed, vec!["k1".to_string()]);
+        // A brand account removed while its sign-in stays is remembered too.
         s.upsert(acct("brand", "r"));
+        assert!(s.remove("brand"));
+        assert_eq!(s.removed, vec!["k1".to_string(), "brand".to_string()]);
+        // The last identity of a sign-in is not: it takes its kids profiles along, and another
+        // sign-in's stay.
         s.upsert(Account { persona_id: Some("k2".into()), ..acct("k2", "r") });
         s.upsert(Account { persona_id: Some("k3".into()), ..acct("k3", "other") });
+        s.upsert(acct("brand2", "r"));
         assert!(s.remove("me"));
         assert!(s.get("k2").is_some(), "the brand account still holds the sign-in");
-        assert!(s.remove("brand"));
+        assert!(s.remove("brand2"));
         assert!(s.get("k2").is_none());
         assert!(s.get("k3").is_some());
-        assert_eq!(s.removed_kids, vec!["k1".to_string()]);
+        assert_eq!(s.removed, vec!["k1".to_string(), "brand".to_string(), "me".to_string()]);
         // Files without the field still read.
         let old: Store = serde_json::from_str(r#"{"current":null,"accounts":[]}"#).unwrap();
-        assert!(old.removed_kids.is_empty());
+        assert!(old.removed.is_empty());
     }
 
     #[test]

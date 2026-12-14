@@ -2957,6 +2957,8 @@ fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key
             k.channel_sort().unwrap_or(yt_core::channel_videos::Sort::Latest),
             c.as_deref(),
         ),
+        // A channel's own "Home" page: the TV client's mixed shelves.
+        (None, k) if k.is_channel_home() => s.browse(k.channel_id().unwrap_or_default(), None),
         (c, FeedKey::Section(Section::Notifications)) => s.notifications(c.as_deref()),
         // One page each, no continuation.
         (_, FeedKey::Section(Section::Shorts)) => s.shorts(),

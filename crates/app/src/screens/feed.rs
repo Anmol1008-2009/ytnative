@@ -46,17 +46,20 @@ const PLAY_BTN: u32 = 0x7900_0001;
 const SHUFFLE_BTN: u32 = 0x7900_0002;
 const PLAY_RECT: Rect = Rect::new(112.0, 134.0, 300.0, 50.0);
 const SHUFFLE_RECT: Rect = Rect::new(436.0, 134.0, 300.0, 50.0);
-/// A channel's sort chips, right of Subscribe: newest, most popular, oldest.
+/// A channel's views, right of Subscribe: its own home page (the mixed shelves) first, then its
+/// videos in newest / most popular / oldest order.
+const HOME_BTN: u32 = 0x7900_0003;
+const HOME_RECT: Rect = Rect::new(436.0, 134.0, 170.0, 50.0);
 const SORT_BASE: u32 = 0x7900_0010;
 const SORT_RECTS: [Rect; 3] = [
-    Rect::new(436.0, 134.0, 240.0, 50.0),
-    Rect::new(692.0, 134.0, 240.0, 50.0),
-    Rect::new(948.0, 134.0, 240.0, 50.0),
+    Rect::new(622.0, 134.0, 230.0, 50.0),
+    Rect::new(868.0, 134.0, 210.0, 50.0),
+    Rect::new(1094.0, 134.0, 230.0, 50.0),
 ];
 
-/// The buttons of the page's own line (Subscribe; Play all and Shuffle; a channel's sort chips).
+/// The buttons of the page's own line (Subscribe; Play all and Shuffle; a channel's view chips).
 fn is_button(elem: u32) -> bool {
-    elem == SUB_BTN || elem == PLAY_BTN || elem == SHUFFLE_BTN || (SORT_BASE..SORT_BASE + 3).contains(&elem)
+    elem == SUB_BTN || elem == PLAY_BTN || elem == SHUFFLE_BTN || elem == HOME_BTN || (SORT_BASE..SORT_BASE + 3).contains(&elem)
 }
 
 /// A channel sort's name in the interface language.
@@ -124,7 +127,7 @@ impl FeedScreen {
     /// page, Play all and Shuffle on a playlist's (once it has videos).
     fn buttons(&self, cx: &Cx<'_, YtHost>) -> Vec<(u32, Rect)> {
         if self.channel().is_some() {
-            let mut v = vec![(SUB_BTN, SUB_RECT)];
+            let mut v = vec![(SUB_BTN, SUB_RECT), (HOME_BTN, HOME_RECT)];
             v.extend((0..SORT_RECTS.len()).map(|i| (SORT_BASE + i as u32, SORT_RECTS[i])));
             return v;
         }
@@ -134,16 +137,14 @@ impl FeedScreen {
         Vec::new()
     }
 
-    /// The sort of a channel page's videos (newest when the key does not name one).
-    fn sort(&self) -> yt_core::channel_videos::Sort {
-        self.key.channel_sort().unwrap_or(yt_core::channel_videos::Sort::Latest)
+    /// The channel view on screen: its home page (None) or its videos in a sort.
+    fn view(&self) -> Option<yt_core::channel_videos::Sort> {
+        self.key.channel_sort()
     }
 
-    /// A channel's videos in another order: the page switches to the sort's own feed (kept in the
-    /// store like any page, so going back to a sort is instant) and loads it again.
-    fn set_sort(&mut self, sort: yt_core::channel_videos::Sort, fx: &mut Effects<'_, YtHost>) {
-        let Some(ch) = self.channel().map(str::to_string) else { return };
-        let key = FeedKey::browse(&ch, Some(format!("{}{}", crate::store::CHANNEL_SORT_PREFIX, sort.key())));
+    /// Switches the page to one of the channel's views (its home, or its videos in a sort): each
+    /// is a feed of its own in the store, so going back to one is instant.
+    fn set_view(&mut self, key: FeedKey, fx: &mut Effects<'_, YtHost>) {
         if key == self.key {
             return;
         }
@@ -152,6 +153,12 @@ impl FeedScreen {
         self.grid = Grid::new(self.entry, spec(grid_top(&self.key)));
         fx.push(Fx::App(YtFx::Load(self.key.clone())));
         fx.invalidate(plx_machine::present::Provenance::Input);
+    }
+
+    /// A channel's videos in another order.
+    fn set_sort(&mut self, sort: yt_core::channel_videos::Sort, fx: &mut Effects<'_, YtHost>) {
+        let Some(ch) = self.channel().map(str::to_string) else { return };
+        self.set_view(FeedKey::browse(&ch, Some(format!("{}{}", crate::store::CHANNEL_SORT_PREFIX, sort.key()))), fx);
     }
 
     /// Play all / Shuffle: the playlist from its first video, or in a random order (each video
@@ -290,6 +297,12 @@ impl Machine<YtHost> for FeedScreen {
             }
             ScreenEvent::Activate(e @ (PLAY_BTN | SHUFFLE_BTN)) => {
                 self.play_all(*e == SHUFFLE_BTN, cx, fx);
+                return Handled::Yes;
+            }
+            ScreenEvent::Activate(HOME_BTN) => {
+                if let Some(ch) = self.channel().map(str::to_string) {
+                    self.set_view(FeedKey::channel_home(&ch), fx);
+                }
                 return Handled::Yes;
             }
             ScreenEvent::Activate(e) if (SORT_BASE..SORT_BASE + 3).contains(e) => {
@@ -482,12 +495,15 @@ impl Screen<YtHost> for FeedScreen {
             ui::fill(p, SUB_RECT, 25.0, if focused { ui::WHITE } else { bg });
             let ink = if focused { [0.0, 0.0, 0.0, 1.0] } else { ui::WHITE };
             ui::text(p, label, SUB_RECT.x + SUB_RECT.w / 2.0, SUB_RECT.y + 10.0, 26, ink, ui::ALIGN_CENTER, true);
-            // The order of the videos: newest, most popular, oldest; the one in force filled.
-            let now = self.sort();
-            for (i, sort) in yt_core::channel_videos::Sort::ALL.iter().enumerate() {
-                let (e, r) = (SORT_BASE + i as u32, SORT_RECTS[i]);
+            // The channel's views: its home page, then the videos in newest / most popular /
+            // oldest order; the one in force filled.
+            let now = self.view();
+            let mut chips: Vec<(u32, Rect, &'static str, bool)> = vec![(HOME_BTN, HOME_RECT, crate::i18n::tr("Home"), now.is_none())];
+            chips.extend(yt_core::channel_videos::Sort::ALL.iter().enumerate().map(|(i, sort)| {
+                (SORT_BASE + i as u32, SORT_RECTS[i], sort_label(*sort), now == Some(*sort))
+            }));
+            for (e, r, label, on) in chips {
                 let focused = cx.focus.current.is_some_and(|k| k.elem == e);
-                let on = *sort == now;
                 let bg = if focused {
                     ui::WHITE
                 } else if on {
@@ -497,7 +513,7 @@ impl Screen<YtHost> for FeedScreen {
                 };
                 ui::fill(p, r, 25.0, bg);
                 let ink = if focused { [0.0, 0.0, 0.0, 1.0] } else { ui::WHITE };
-                ui::text(p, sort_label(*sort), r.x + r.w / 2.0, r.y + 10.0, 26, ink, ui::ALIGN_CENTER, on);
+                ui::text(p, label, r.x + r.w / 2.0, r.y + 10.0, 26, ink, ui::ALIGN_CENTER, on);
             }
         }
         common::toast(p, cx);

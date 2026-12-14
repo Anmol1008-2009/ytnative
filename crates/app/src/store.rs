@@ -173,6 +173,8 @@ pub const QUEUE_ID: &str = "tv-playnext";
 
 /// Where a channel page's sort lives in `FeedKey::Browse::params` ("ytnative-sort:popular").
 pub const CHANNEL_SORT_PREFIX: &str = "ytnative-sort:";
+/// The channel's own page (its mixed shelves) in `FeedKey::Browse::params`.
+pub const CHANNEL_HOME: &str = "ytnative-channel-home";
 
 impl FeedKey {
     /// The "Play next" queue's page ([`QUEUE_ID`]).
@@ -214,6 +216,15 @@ impl FeedKey {
             .and_then(|p| p.strip_prefix(CHANNEL_SORT_PREFIX))
             .and_then(yt_core::channel_videos::Sort::from_key)
             .unwrap_or(yt_core::channel_videos::Sort::Latest)
+    }
+
+    /// A channel's own page, the mixed shelves the TV client serves (its "Home").
+    pub fn channel_home(id: &str) -> FeedKey {
+        FeedKey::Browse { id: id.to_string(), params: Some(CHANNEL_HOME.to_string()) }
+    }
+
+    pub fn is_channel_home(&self) -> bool {
+        matches!(self, FeedKey::Browse { params: Some(p), .. } if p == CHANNEL_HOME)
     }
 
     /// The channel a page shows, when it is a channel's page.
@@ -1152,6 +1163,11 @@ mod tests {
         assert_eq!(latest.channel_sort(), Some(Sort::Latest));
         let popular = FeedKey::browse("UCabc", Some(format!("{}popular", CHANNEL_SORT_PREFIX)));
         assert_eq!(popular.channel_sort(), Some(Sort::Popular));
+        // The channel's own home page is a view of its own.
+        let home = FeedKey::channel_home("UCabc");
+        assert!(home.is_channel_home());
+        assert_eq!(home.channel_sort(), None);
+        assert_eq!(home.channel_id(), Some("UCabc"));
         // A playlist is not a channel.
         let pl = FeedKey::browse("VLxyz", None);
         assert_eq!(pl.channel_sort(), None);

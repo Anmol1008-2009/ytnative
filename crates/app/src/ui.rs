@@ -74,8 +74,15 @@ thread_local! {
     static FOCUSED_CAPTION: std::cell::RefCell<Option<(Rect, f32, String, String)>> = const { std::cell::RefCell::new(None) };
     /// Marquee clocks, one per line (card title, card detail, player title, player chapter):
     /// (text it runs for, its clock).
-    static MARQUEE: std::cell::RefCell<[(String, Option<GlideClock>); 5]> = const {
-        std::cell::RefCell::new([(String::new(), None), (String::new(), None), (String::new(), None), (String::new(), None), (String::new(), None)])
+    static MARQUEE: std::cell::RefCell<[(String, Option<GlideClock>); 6]> = const {
+        std::cell::RefCell::new([
+            (String::new(), None),
+            (String::new(), None),
+            (String::new(), None),
+            (String::new(), None),
+            (String::new(), None),
+            (String::new(), None),
+        ])
     };
 }
 
@@ -169,6 +176,8 @@ pub const GLIDE_PLAYER_TITLE: usize = 2;
 pub const GLIDE_PLAYER_CHAPTER: usize = 3;
 /// The focused settings row's value (a long update error, an address).
 pub const GLIDE_SETTINGS_VALUE: usize = 4;
+/// The focused list row's label (a long account name in the sidebar).
+pub const GLIDE_LIST_LABEL: usize = 5;
 
 /// `s` on one line of `w` px at (`x`, `y`): as it is when it fits, otherwise gliding back and
 /// forth with soft edges, as the selected video's caption does. `clock` is its own
@@ -1061,7 +1070,12 @@ impl VList {
                 text_cut(p, m, &v, right, ty, vw, self.text_size, if focused { WHITE } else { DIM }, ALIGN_RIGHT, false);
             }
             let room = (right - lx - if vw > 0.0 { vw + 24.0 } else { 0.0 }).max(40.0);
-            text_cut(p, m, &tr(&row.label), lx, ty, room, self.text_size, col, ALIGN_LEFT, bold);
+            if focused {
+                // The focused row's label glides when it does not fit, as a long title does.
+                marquee(p, m, &tr(&row.label), lx, ty, room, Line { size: self.text_size, bold, ink: col, clock: GLIDE_LIST_LABEL, slack: 0.0 });
+            } else {
+                text_cut(p, m, &tr(&row.label), lx, ty, room, self.text_size, col, ALIGN_LEFT, bold);
+            }
         }
         if top > 0 {
             text(p, "\u{25B2}", self.rect.x + self.rect.w / 2.0, self.rect.y - 34.0, 22, FAINT, ALIGN_CENTER, false);

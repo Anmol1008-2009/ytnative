@@ -6,3 +6,4 @@
 - New: account pictures in the sidebar and the account list, the kids profiles' too
 - New: the brand accounts of a signed-in account show up in the account list too, with their own home, subscriptions and history
 - Fixed: the Magic Remote's wheel brought up the player's controls without their buttons after a seek
+- Fixed: a long name in the sidebar or another list (an account's, say) was cut off; the focused one now glides to show the rest, as long titles do

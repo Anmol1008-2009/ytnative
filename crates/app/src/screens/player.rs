@@ -847,6 +847,8 @@ impl Machine<YtHost> for PlayerScreen {
             }
             // The Magic Remote's wheel: just bring up the controls (never the options menu).
             ScreenEvent::Input(InputEvent { kind: InputKind::Wheel { .. }, .. }) => {
+                // With the buttons: the compact seek view of an earlier seek is over.
+                self.compact = false;
                 self.show_hud(cx, fx);
                 Handled::Yes
             }
@@ -899,6 +901,7 @@ impl Machine<YtHost> for PlayerScreen {
                     self.preview_until = cx.views.now_ms + 1500;
                     self.show_hud(cx, fx);
                 } else if !self.hud {
+                    self.compact = false;
                     self.show_hud(cx, fx);
                 } else {
                     fx.push(Fx::App(YtFx::TogglePause));

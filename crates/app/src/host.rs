@@ -792,10 +792,11 @@ impl AppRig {
         let (list, current) = yt_core::accounts::list_and_current().unwrap_or_default();
         self.store.accounts = list
             .iter()
-            .map(|a| crate::store::AccountRow { id: a.id.clone(), name: a.name.clone(), current: current.as_ref().is_some_and(|c| c.id == a.id), kids: a.is_kids() })
+            .map(|a| crate::store::AccountRow { id: a.id.clone(), name: a.name.clone(), current: current.as_ref().is_some_and(|c| c.id == a.id), kids: a.is_kids(), avatar: a.avatar.clone() })
             .collect();
         self.store.signed_in = current.is_some();
         self.store.kids = current.as_ref().is_some_and(|c| c.is_kids());
+        self.store.account_avatar = current.as_ref().and_then(|c| c.avatar.clone());
         self.store.account = current.map(|c| c.name);
     }
 

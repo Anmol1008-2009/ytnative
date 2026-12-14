@@ -28,7 +28,8 @@ fn rows_of(cx: &Cx<'_, YtHost>, manage: bool) -> Vec<(Row, RowAct)> {
             let state = crate::i18n::tr(if a.current { "current" } else { "switch" });
             // A YouTube Kids profile says so after its name.
             let name = if a.kids { format!("{}  \u{00B7}  {}", a.name, crate::i18n::tr("Kids")) } else { a.name.clone() };
-            (Row::new(name).value(state).active(a.current).raw(), RowAct::Switch(a.id.clone()))
+            let row = Row::new(name).value(state).active(a.current).raw().icon(crate::ui::icon::Kind::User).picture(a.avatar.clone());
+            (row, RowAct::Switch(a.id.clone()))
         })
         .collect();
     if manage {

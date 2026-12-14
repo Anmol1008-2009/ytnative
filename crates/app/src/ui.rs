@@ -892,6 +892,8 @@ pub struct Row {
     pub active: bool,
     /// An icon before the label (the sidebar).
     pub icon: Option<icon::Kind>,
+    /// A round picture in the icon's place (an account's), the icon until it has loaded.
+    pub picture: Option<String>,
     /// A colour sample before the label (the accent colour's values).
     pub swatch: Option<[f32; 4]>,
     /// Label and value are drawn as given (server / user content, or already translated).
@@ -912,6 +914,10 @@ impl Row {
     }
     pub fn icon(mut self, k: icon::Kind) -> Row {
         self.icon = Some(k);
+        self
+    }
+    pub fn picture(mut self, url: Option<String>) -> Row {
+        self.picture = url.filter(|u| !u.is_empty());
         self
     }
     pub fn swatch(mut self, c: Option<[f32; 4]>) -> Row {
@@ -1028,7 +1034,15 @@ impl VList {
             let mut lx = r.x + 28.0;
             if let Some(k) = row.icon {
                 let s = self.text_size as f32 * 1.15;
-                icon::draw(p, k, Rect::new(lx, r.y + (r.h - s) / 2.0, s, s), col, false);
+                let tex = row.picture.as_deref().map_or(0, |url| plx_ui::tex::resolve_wh_on(0, url, 0, 0, false).0);
+                if tex != 0 {
+                    // A little larger than the icon: a face needs the room.
+                    let d = s * 1.3;
+                    let pr = Rect::new(lx - (d - s) / 2.0, r.y + (r.h - d) / 2.0, d, d);
+                    p.tex_uv(tex, [0.0, 0.0, 1.0, 1.0], pr, d / 2.0, dimmed(if focused || row.active { WHITE } else { [0.8, 0.8, 0.8, 1.0] }));
+                } else {
+                    icon::draw(p, k, Rect::new(lx, r.y + (r.h - s) / 2.0, s, s), col, false);
+                }
                 lx += s + 20.0;
             }
             if let Some(c) = row.swatch {

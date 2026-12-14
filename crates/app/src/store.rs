@@ -352,6 +352,8 @@ pub struct AccountRow {
     pub current: bool,
     /// A YouTube Kids profile.
     pub kids: bool,
+    /// The account's picture (URL), as YouTube's account list gives it.
+    pub avatar: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -423,6 +425,8 @@ pub struct Store {
     pub feeds: HashMap<FeedKey, Feed>,
     pub settings: Settings,
     pub account: Option<String>,
+    /// The current account's picture (URL).
+    pub account_avatar: Option<String>,
     pub signed_in: bool,
     /// The account in use is a YouTube Kids profile: what it cannot have (Library, the topic
     /// sections, subscribing, playlists, ...) is left out.

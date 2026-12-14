@@ -927,7 +927,9 @@ impl Screen<YtHost> for BrowseScreen {
                         (_, true) => Row::new("Account"),
                         _ => Row::new("Sign in"),
                     }
-                    .icon(K::User),
+                    .icon(K::User)
+                    // The account's picture in the icon's place.
+                    .picture(cx.views.store.account_avatar.clone().filter(|_| cx.views.store.signed_in)),
                 }
             })
             .collect();

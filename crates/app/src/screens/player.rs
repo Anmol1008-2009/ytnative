@@ -1686,7 +1686,7 @@ impl Screen<YtHost> for PlayerScreen {
                 ui::text(p, &t, 1824.0, ROW_B_Y + 2.0, 26, ui::DIM, ui::ALIGN_RIGHT, false);
             }
             let pos = format!("{}  /  {}", ui::fmt_time(self.seek_target.unwrap_or(st.position_ms)), ui::fmt_time(st.duration_ms));
-            ui::text(p, &pos, 1824.0, ROW_B_Y + 34.0, 28, ui::WHITE, ui::ALIGN_RIGHT, false);
+            ui::text_tabular(p, f.measure, &pos, 1824.0, ROW_B_Y + 34.0, 28, ui::WHITE, ui::ALIGN_RIGHT, false);
         }
         if !compact {
             // The two rows of round buttons.
@@ -1941,7 +1941,7 @@ impl PlayerScreen {
         } else {
             // The time and chapter end short of the length at the right.
             // The chapter glides when it does not fit (the time beside it stays still).
-            let tw = ui::text_raw(p, &left, 96.0, time_y, 26, ui::WHITE, ui::ALIGN_LEFT, false);
+            let tw = ui::text_tabular(p, m, &left, 96.0, time_y, 26, ui::WHITE, ui::ALIGN_LEFT, false);
             if let Some(ch) = &chapter {
                 ui::glide(p, m, ch, 96.0 + tw, time_y, 1728.0 - 180.0 - tw, 26, ui::WHITE, false, ui::GLIDE_PLAYER_CHAPTER);
             }

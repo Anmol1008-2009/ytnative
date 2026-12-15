@@ -1124,8 +1124,9 @@ fn decorate(it: &Item, resume: &yt_core::memory::PlayerMemory, watched: &yt_core
 /// A card's picture: the item's thumbnail, or YouTube's frame from the start / middle / end of
 /// a video ("Thumbnail picture").
 /// A card's line under its title: the item's lines, one "•" apart, with a video's view count
-/// written as an eye and its number ("Desh • 👁 24M • 3 months ago"): the words ("views",
-/// "megtekintés", ...) were the longest part of a line that is often cut short.
+/// written as its number alone ("Desh • 24M • 3 months ago"): the words ("views",
+/// "megtekintés", ...) were the longest part of a line that is often cut short. No eye icon
+/// before it either: the owner prefers the bare number.
 fn card_detail(it: &Item) -> String {
     use yt_core::model::ItemKind as K;
     let counts = !matches!(it.kind, K::Channel | K::Playlist | K::Mix);
@@ -1134,7 +1135,7 @@ fn card_detail(it: &Item) -> String {
         .iter()
         .flat_map(|l| l.split(" \u{2022} "))
         .map(|part| match lang.views_number(part).filter(|_| counts) {
-            Some(n) => format!("\u{1F441} {n}"),
+            Some(n) => n.to_string(),
             None => part.to_string(),
         })
         .collect::<Vec<_>>()

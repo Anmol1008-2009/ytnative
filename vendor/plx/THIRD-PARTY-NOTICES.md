@@ -200,7 +200,8 @@ name table; the licence file shipped with this package states "Copyright 2020". 
 4.001 (git-66647c0bb).
 Licence: **SIL Open Font License 1.1** — the full text ships in this package as `OFL.txt`.
 *Modified*: these are static instances cut from the Inter variable font at weight 400 / 700 and
-optical size 18, with tabular figures frozen and a legacy `kern` table synthesised. Inter's
+optical size 18, with a legacy `kern` table synthesised (ytnative maps the digits to Inter's
+proportional figures). Inter's
 copyright statement declares **no Reserved Font Name**, so OFL §3 imposes no rename and the
 family name "Inter" is retained. The fonts also carry the upstream trademark statement
 "Inter UI and Inter is a trademark of rsms."

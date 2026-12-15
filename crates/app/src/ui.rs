@@ -657,6 +657,47 @@ pub fn text_cut(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f
     w
 }
 
+/// A time (`s`: digits, ':', '/' and spaces) with every digit in a slot as wide as the widest
+/// digit, so a time redrawn every second keeps its width. The font's own digits are
+/// proportional (a narrow "1"), which reads better everywhere else but would make the player's
+/// running time wobble. The parts are drawn left to right: not for translated text, which may
+/// run right to left. Returns the width drawn.
+#[allow(clippy::too_many_arguments)]
+pub fn text_tabular(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f32, y: f32, size: i32, col: [f32; 4], align: i32, bold: bool) -> f32 {
+    let cell = ('0'..='9').map(|d| text_width(m, d.encode_utf8(&mut [0; 4]), size, bold)).fold(0.0, f32::max);
+    // Runs of non-digits stay whole (one measure and one draw each); digits go one by one.
+    let mut parts: Vec<(&str, bool)> = Vec::new();
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        if c.is_ascii_digit() {
+            if start < i {
+                parts.push((&s[start..i], false));
+            }
+            parts.push((&s[i..i + 1], true));
+            start = i + 1;
+        }
+    }
+    if start < s.len() {
+        parts.push((&s[start..], false));
+    }
+    let widths: Vec<f32> = parts.iter().map(|&(t, d)| if d { cell } else { text_width(m, t, size, bold) }).collect();
+    let total: f32 = widths.iter().sum();
+    let mut cx = match align {
+        ALIGN_CENTER => x - total / 2.0,
+        ALIGN_RIGHT => x - total,
+        _ => x,
+    };
+    for (&(t, digit), w) in parts.iter().zip(&widths) {
+        if digit {
+            text_raw(p, t, cx + w / 2.0, y, size, col, ALIGN_CENTER, bold);
+        } else {
+            text_raw(p, t, cx, y, size, col, ALIGN_LEFT, bold);
+        }
+        cx += w;
+    }
+    total
+}
+
 /// [`text_cut`] showing the END of `s` instead (a line being typed): cut at its left edge, the
 /// start dissolving in. `x` is the left of the room.
 #[allow(clippy::too_many_arguments)]

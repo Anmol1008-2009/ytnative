@@ -9,3 +9,4 @@
 - New: without an account, Home now fills with recommendations once you have watched a few videos, as in SmartTube. The app keeps the same anonymous YouTube visitor between starts and reports what you watch to it (Settings → Watch history → Off stops that). Thanks @Sath8896 for the report (#69)
 - Fixed: numbers in the text under the tiles (views, dates) and elsewhere had wide gaps around every "1". The font now uses normal-width digits; the player's running time keeps equal-width digits so it doesn't wobble
 - Changed: the view count under a tile is the number alone again, without the eye icon
+- New: a "Made with AI" tag before the line under a video's title in the player, and in its info panel, when YouTube labels the video as altered or AI-generated (the label is in YouTube's own words and language)

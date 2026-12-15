@@ -701,6 +701,23 @@ pub fn text_tabular(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, 
     total
 }
 
+/// A small label on a rounded light plate, its text's top at `y` (the "Made with AI" tag before
+/// the player's line under the title). Returns the room it takes, a gap after it included.
+pub fn tag(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f32, y: f32, size: i32) -> f32 {
+    let pad = (size as f32 * 0.45).round();
+    let w = tag_width(m, s, size) - pad;
+    let h = (size as f32 * 1.3).round();
+    fill(p, Rect::new(x, y - (h - size as f32 * 1.2) / 2.0, w, h), h / 2.0, [1.0, 1.0, 1.0, 0.18]);
+    text_raw(p, s, x + pad, y, size, WHITE, ALIGN_LEFT, false);
+    w + pad
+}
+
+/// The room [`tag`] takes, its gap after it included.
+pub fn tag_width(m: &dyn plx_machine::machine::Measure, s: &str, size: i32) -> f32 {
+    let pad = (size as f32 * 0.45).round();
+    text_width(m, s, size, false) + 3.0 * pad
+}
+
 /// [`text_cut`] showing the END of `s` instead (a line being typed): cut at its left edge, the
 /// start dissolving in. `x` is the left of the room.
 #[allow(clippy::too_many_arguments)]

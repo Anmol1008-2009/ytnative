@@ -287,7 +287,12 @@ impl Screen<YtHost> for InfoScreen {
         }
         // The left column (stats, description) ends short of the chapter column.
         let col_w = 1180.0 - 80.0 - 40.0;
-        ui::text_cut(p, m, &meta, 80.0, 130.0, col_w, 26, ui::DIM, ui::ALIGN_LEFT, false);
+        // YouTube's AI disclosure ("Made with AI") as a tag before the stats.
+        let tag_w = match w.and_then(|w| w.how_made.as_ref()) {
+            Some(h) => ui::tag(p, m, &h.header, 80.0, 132.0, 24),
+            None => 0.0,
+        };
+        ui::text_cut(p, m, &meta, 80.0 + tag_w, 130.0, col_w - tag_w, 26, ui::DIM, ui::ALIGN_LEFT, false);
         // A card's page still loading, or failed: a line in place of the description.
         let note = match (&self.video, w) {
             (Some(_), None) => Some(self.failed(cx).unwrap_or_else(|| crate::i18n::tr("Loading\u{2026}").to_string())),

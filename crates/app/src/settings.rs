@@ -456,6 +456,13 @@ pub struct Settings {
     pub sb_markers: bool,
     /// YouTube's "most replayed" graph above the seek bar while it has the focus.
     pub most_replayed: bool,
+    /// A warning over everything while the TV's chip runs hot or its processor is busy (#67),
+    /// from Glasshouse's figures where it runs on the TV, else read by the app ([`crate::tvhealth`]).
+    pub tv_warnings: bool,
+    /// The temperature (°C) at or above which it warns.
+    pub tv_warn_temp: u32,
+    /// The processor load (%) at or above which it warns.
+    pub tv_warn_cpu: u32,
     /// ...except these categories (API names: "sponsor", "intro", ...).
     pub sb_marker_hidden: Vec<String>,
     /// Segments shorter than this are not skipped (0 = all are).
@@ -665,6 +672,9 @@ impl Default for Settings {
             sb_skip_once: true,
             sb_markers: true,
             most_replayed: true,
+            tv_warnings: false,
+            tv_warn_temp: 85,
+            tv_warn_cpu: 95,
             sb_marker_hidden: Vec::new(),
             sb_min_segment_ms: 5000,
             sb_excluded_channels: Vec::new(),

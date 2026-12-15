@@ -49,6 +49,7 @@ mod signin;
 mod sim;
 mod store;
 mod textin;
+mod tvhealth;
 mod ui;
 mod update;
 #[cfg_attr(windows, allow(dead_code))] // engine A and B's parts are used by the TV build only
@@ -1051,6 +1052,7 @@ fn main() {
                 });
                 preview::punch();
                 mini_draw(&rig);
+                tvhealth::draw();
                 #[cfg(windows)]
                 if let Some(r) = remote.as_mut() {
                     let (mut dw, mut dh) = (0, 0);

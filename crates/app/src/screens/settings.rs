@@ -511,7 +511,19 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
                 s.home_recommendations = !s.home_recommendations
             }),
             Opt("The TV Home row shows", |s| s.home_row_label(), |s, d| s.step_home_row_source(d)),
+            Opt("TV temperature and CPU warnings", |s| on_off(s.tv_warnings), |s, _| s.tv_warnings = !s.tv_warnings),
             ];
+            if s.tv_warnings {
+                v.extend([
+                    Opt("Warn above this temperature", |s| format!("{} °C", s.tv_warn_temp), |s, d| {
+                        s.tv_warn_temp = cycle(&[60u32, 65, 70, 75, 80, 85, 90, 95, 100], s.tv_warn_temp, d)
+                    }),
+                    Opt("Warn above this CPU load", |s| format!("{}%", s.tv_warn_cpu), |s, d| {
+                        s.tv_warn_cpu = cycle(&[50u32, 60, 70, 80, 90, 95, 100], s.tv_warn_cpu, d)
+                    }),
+                    Info("Current reading", |_| crate::tvhealth::reading_text()),
+                ]);
+            }
             // Only where the TV has a keyboard to choose (`textin::possible`).
             if crate::textin::possible() {
                 v.push(Opt("Search keyboard", |s| (if s.tv_keyboard { "The TV's keyboard" } else { "ytnative's keyboard" }).into(), |s, _| {

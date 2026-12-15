@@ -1435,6 +1435,7 @@ impl AppRig {
         }
         self.player.tick();
         self.chapter_note();
+        crate::tvhealth::configure(self.store.settings.tv_warnings, self.store.settings.tv_warn_temp, self.store.settings.tv_warn_cpu);
         crate::settings::AUDIO_DELAY_MS.store(self.store.settings.audio_delay_ms.clamp(-2000, 2000), std::sync::atomic::Ordering::Relaxed);
         // Ease the video window toward its target (comments: zoom out to the left), one placement
         // per frame while it moves.

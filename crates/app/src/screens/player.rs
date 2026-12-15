@@ -1679,11 +1679,11 @@ impl Screen<YtHost> for PlayerScreen {
             if behind < 20_000 {
                 ui::text_raw(p, &format!("\u{25CF} {}", crate::i18n::tr("LIVE")), 1824.0, ROW_B_Y + 16.0, 30, ui::accent(), ui::ALIGN_RIGHT, true);
             } else {
-                ui::text_raw(p, &crate::i18n::tr("{} behind live").replace("{}", &ui::fmt_time(behind)), 1824.0, ROW_B_Y + 16.0, 28, ui::WHITE, ui::ALIGN_RIGHT, false);
+                ui::text_tabular(p, f.measure, &crate::i18n::tr("{} behind live").replace("{}", &ui::fmt_time(behind)), 1824.0, ROW_B_Y + 16.0, 28, ui::WHITE, ui::ALIGN_RIGHT, false);
             }
         } else {
             if let Some(t) = ending_text(st, s) {
-                ui::text(p, &t, 1824.0, ROW_B_Y + 2.0, 26, ui::DIM, ui::ALIGN_RIGHT, false);
+                ui::text_tabular(p, f.measure, &t, 1824.0, ROW_B_Y + 2.0, 26, ui::DIM, ui::ALIGN_RIGHT, false);
             }
             let pos = format!("{}  /  {}", ui::fmt_time(self.seek_target.unwrap_or(st.position_ms)), ui::fmt_time(st.duration_ms));
             ui::text_tabular(p, f.measure, &pos, 1824.0, ROW_B_Y + 34.0, 28, ui::WHITE, ui::ALIGN_RIGHT, false);

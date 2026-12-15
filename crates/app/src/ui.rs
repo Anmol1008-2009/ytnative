@@ -657,13 +657,16 @@ pub fn text_cut(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f
     w
 }
 
-/// A time (`s`: digits, ':', '/' and spaces) with every digit in a slot as wide as the widest
-/// digit, so a time redrawn every second keeps its width. The font's own digits are
-/// proportional (a narrow "1"), which reads better everywhere else but would make the player's
-/// running time wobble. The parts are drawn left to right: not for translated text, which may
-/// run right to left. Returns the width drawn.
+/// A line holding a running time ("0:52 / 3:49", "1:28 van hátra") with every digit in a slot as
+/// wide as the widest digit, so a line redrawn every second keeps its width. The font's own
+/// digits are proportional (a narrow "1"), which reads better everywhere else but would make the
+/// player's times wobble. The parts are drawn left to right, so a line in a right-to-left script
+/// (Arabic, Hebrew) is drawn as it is instead. Returns the width drawn.
 #[allow(clippy::too_many_arguments)]
 pub fn text_tabular(p: Painter, m: &dyn plx_machine::machine::Measure, s: &str, x: f32, y: f32, size: i32, col: [f32; 4], align: i32, bold: bool) -> f32 {
+    if s.chars().any(|c| matches!(c as u32, 0x0590..=0x08FF | 0xFB1D..=0xFEFF)) {
+        return text_raw(p, s, x, y, size, col, align, bold);
+    }
     let cell = ('0'..='9').map(|d| text_width(m, d.encode_utf8(&mut [0; 4]), size, bold)).fold(0.0, f32::max);
     // Runs of non-digits stay whole (one measure and one draw each); digits go one by one.
     let mut parts: Vec<(&str, bool)> = Vec::new();

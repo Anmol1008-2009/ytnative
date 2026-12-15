@@ -35,6 +35,60 @@ pub fn fetch(http: &reqwest::blocking::Client) -> Result<TvConfig> {
     Ok(parse(&html))
 }
 
+/// Where [`fetch_keeping_visitor`] keeps the cookies youtube.com/tv set.
+pub const VISITOR_FILE: &str = "visitor_cookies.txt";
+
+/// [`fetch`], keeping the same visitor between starts: the cookies youtube.com/tv set last time
+/// go with the request, so its visitorData names the same visitor. Signed out, YouTube's Home
+/// recommends from what that visitor watched (#69, as SmartTube's AppServiceCore); with a new
+/// visitor on every start it stays empty.
+pub fn fetch_keeping_visitor(http: &reqwest::blocking::Client) -> Result<TvConfig> {
+    let path = crate::paths::data_file(VISITOR_FILE);
+    let saved = std::fs::read_to_string(&path).unwrap_or_default();
+    let mut req = http.get("https://www.youtube.com/tv").header("User-Agent", TV_UA);
+    if !saved.trim().is_empty() {
+        req = req.header("Cookie", saved.trim());
+    }
+    let resp = req.send()?.error_for_status()?;
+    let set: Vec<String> =
+        resp.headers().get_all(reqwest::header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).map(str::to_string).collect();
+    let kept = merge_cookies(&saved, &set);
+    if kept != saved.trim() {
+        if let Err(e) = crate::fsutil::write_private(&path, kept.as_bytes()) {
+            eprintln!("[bootstrap] could not keep the visitor: {e:#}");
+        }
+    }
+    Ok(parse(&resp.text()?))
+}
+
+/// The `Cookie` header `saved` updated with a response's `Set-Cookie` lines: each cookie set
+/// replaces its old value, one set empty or already expired is dropped.
+fn merge_cookies(saved: &str, set: &[String]) -> String {
+    let mut jar: Vec<(String, String)> = saved
+        .split(';')
+        .filter_map(|c| c.trim().split_once('='))
+        .filter(|(k, _)| !k.is_empty())
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    for line in set {
+        let mut parts = line.split(';');
+        let Some((k, v)) = parts.next().and_then(|c| c.trim().split_once('=')) else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if k.is_empty() {
+            continue;
+        }
+        let expired = parts.any(|a| {
+            let a = a.trim().to_ascii_lowercase();
+            a == "max-age=0" || a.starts_with("max-age=-") || a.starts_with("expires=") && a.contains("1970")
+        });
+        jar.retain(|(name, _)| name != k);
+        if !v.is_empty() && !expired {
+            jar.push((k.to_string(), v.to_string()));
+        }
+    }
+    jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+}
+
 pub fn parse(html: &str) -> TvConfig {
     let cap = |re: &str| -> Option<String> {
         Regex::new(re).ok()?.captures(html).map(|c| c[1].to_string())
@@ -61,6 +115,20 @@ pub fn parse(html: &str) -> TvConfig {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cookies_are_kept_and_updated() {
+        let set = vec![
+            "VISITOR_INFO1_LIVE=abc; Domain=.youtube.com; Expires=Sun, 13-Jun-2027 10:00:00 GMT; Path=/; Secure".to_string(),
+            "YSC=new; Domain=.youtube.com; Path=/".to_string(),
+            "__Secure-YEC=; Domain=.youtube.com; Expires=Wed, 01-Jan-1970 00:00:00 GMT; Path=/".to_string(),
+            "OLD=; Max-Age=0".to_string(),
+        ];
+        let kept = super::merge_cookies("YSC=old; OLD=1; KEEP=x", &set);
+        assert_eq!(kept, "KEEP=x; VISITOR_INFO1_LIVE=abc; YSC=new");
+        assert_eq!(super::merge_cookies("", &[]), "");
+        assert_eq!(super::merge_cookies("A=1; B=2", &[]), "A=1; B=2");
+    }
+
     #[test]
     fn the_player_script_url_is_found() {
         let html = r#"<script src="/s/player/6b3d0364/tv-player-ias.vflset/tv-player-ias.js" nonce="x"></script><link href="/s/player/6b3d0364/tv-player.css">"#;

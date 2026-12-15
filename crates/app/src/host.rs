@@ -2983,16 +2983,17 @@ pub fn take_reset(g: &mut Option<yt_core::session::Session>) {
     }
 }
 
-/// The channels of the local channel groups, each once, as the Channels section lists a signed-in
-/// viewer's subscriptions: for browsing them one by one without an account (#45).
+/// The channels subscribed to on this TV (#68), then those of the local channel groups, each
+/// once, as the Channels section lists a signed-in viewer's subscriptions: for browsing them one
+/// by one without an account (#45).
 fn group_channels_page() -> yt_core::model::Page {
     use yt_core::model::{Endpoint, Page, Tab};
     let st = yt_core::channel_groups::Store::load();
+    let subs = yt_core::local_subs::channels();
     let mut seen = std::collections::HashSet::new();
-    let tabs = st
-        .groups
+    let tabs = subs
         .iter()
-        .flat_map(|g| g.channels.iter())
+        .chain(st.groups.iter().flat_map(|g| g.channels.iter()))
         .filter(|c| seen.insert(c.id.clone()))
         .map(|c| Tab {
             title: if c.title.trim().is_empty() { c.id.clone() } else { c.title.clone() },
@@ -3002,6 +3003,17 @@ fn group_channels_page() -> yt_core::model::Page {
         })
         .collect();
     Page { tabs, ..Default::default() }
+}
+
+/// Signed out, Subscriptions: the newest videos of the channels subscribed to on this TV, from
+/// their RSS feeds, as a channel group's page (#68).
+fn local_subscriptions(http: &reqwest::blocking::Client) -> anyhow::Result<yt_core::model::Page> {
+    let channels = yt_core::local_subs::channels();
+    if channels.is_empty() {
+        return Ok(Default::default());
+    }
+    let group = yt_core::channel_groups::Group { channels, ..yt_core::channel_groups::Group::new(crate::i18n::tr("Subscriptions")) };
+    yt_core::channel_groups::group_feed(http, &group, yt_core::channel_groups::FeedCache::global())
 }
 
 fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key: &FeedKey, continuation: Option<String>) -> Work {
@@ -3023,8 +3035,10 @@ fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key
         // A playlist's page goes on past YouTube's first 15 through the playlist panel.
         (Some(c), _) if yt_core::playlist::is_panel_token(c) => s.playlist_page_more(c),
         (Some(c), k) => s.more(k.endpoint(), c),
-        // Signed out: the channels of the local channel groups (#45).
+        // Signed out: the channels of the local channel groups (#45), and the newest videos of
+        // those subscribed to on this TV (#68).
         (None, FeedKey::Section(Section::Channels)) if !s.signed_in() => Ok(group_channels_page()),
+        (None, FeedKey::Section(Section::Subscriptions)) if !s.signed_in() => local_subscriptions(&s.http),
         (None, FeedKey::Section(sec)) => s.browse(sec.browse_id(), None),
         (None, FeedKey::Browse { id, params: None }) if id.starts_with("VL") => s.playlist_page(&id[2..]),
         (None, FeedKey::Browse { id, params }) => s.browse(id, params.as_deref()),
@@ -3295,8 +3309,8 @@ impl Rig<YtHost> for AppRig {
                     let ids = ids.clone();
                     let spawned = plx_base::task::spawn("mark watched", move || {
                         for id in &ids {
-                            // Signed out there is no history to add it to.
-                            if let Err(e) = with_session(&session, |s| if s.signed_in() { s.mark_watched(id) } else { Ok(()) }) {
+                            // Signed out it goes to the TV's visitor, which Home recommends from (#69).
+                            if let Err(e) = with_session(&session, |s| s.mark_watched(id)) {
                                 crate::log(&format!("history: could not mark {id} watched: {e:#}"));
                             }
                         }

@@ -20,6 +20,7 @@ pub mod jsc;
 pub mod kids;
 pub mod lang_data;
 pub mod local_playlists;
+pub mod local_subs;
 pub mod live_chat;
 pub mod loudness;
 pub mod lounge;

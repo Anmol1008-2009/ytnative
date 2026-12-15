@@ -33,7 +33,7 @@ pub mod feeds {
 impl Session {
     pub fn new() -> Result<Session> {
         let http = crate::net::builder().timeout(std::time::Duration::from_secs(30)).build()?;
-        let cfg = bootstrap::fetch(&http)?;
+        let cfg = bootstrap::fetch_keeping_visitor(&http)?;
         let mut acct = crate::accounts::resolve(&http, None)?;
         // An account stored without its profile (a migrated token, or YouTube unreachable at
         // sign-in) gets its name and handle filled in now.

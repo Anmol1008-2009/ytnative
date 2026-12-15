@@ -130,7 +130,12 @@ impl Session {
         if let Some(p) = playlist_id {
             body["playlistId"] = json!(p);
         }
-        Ok(parse_watch(&self.raw("next", body)?))
+        let mut w = parse_watch(&self.raw("next", body)?);
+        // Signed out, subscribed means on the list on this TV (#68).
+        if !self.signed_in() && !w.channel_id.is_empty() {
+            w.subscribed = Some(crate::local_subs::contains(&w.channel_id));
+        }
+        Ok(w)
     }
 }
 

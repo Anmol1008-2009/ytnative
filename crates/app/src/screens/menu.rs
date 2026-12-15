@@ -546,11 +546,18 @@ impl MenuScreen {
                 } else {
                     tagged.push(("open", tr("Open").to_string(), Act::OpenPlaylist(browse_id.clone())));
                 }
-                if browse_id.starts_with("UC") && cx.views.store.full_account() {
-                    // Subscribed: as YouTube said, or it is on the subscribed channels' pages.
-                    let in_subs = [FeedKey::Section(crate::store::Section::Channels), FeedKey::Section(crate::store::Section::Subscriptions)]
-                        .iter()
-                        .any(|k| cx.views.store.cards(k).iter().any(|c| c.elem == card.elem));
+                // Signed out, a channel is subscribed to on this TV (#68).
+                let signed_out = !cx.views.store.signed_in;
+                if browse_id.starts_with("UC") && (cx.views.store.full_account() || signed_out) {
+                    // Subscribed: as YouTube said, or it is on the subscribed channels' pages
+                    // (signed out: on this TV's list; Channels also lists the groups' channels).
+                    let in_subs = if signed_out {
+                        yt_core::local_subs::contains(browse_id)
+                    } else {
+                        [FeedKey::Section(crate::store::Section::Channels), FeedKey::Section(crate::store::Section::Subscriptions)]
+                            .iter()
+                            .any(|k| cx.views.store.cards(k).iter().any(|c| c.elem == card.elem))
+                    };
                     let subscribed = cx.views.store.subscribed.get(browse_id).copied().unwrap_or(in_subs);
                     let label = tr(if subscribed { "Unsubscribe from {}" } else { "Subscribe to {}" }).replace("{}", &card.title);
                     tagged.push(("subscribe", label, Act::User(UserAction::Subscribe { channel_id: browse_id.clone(), subscribe: !subscribed })));

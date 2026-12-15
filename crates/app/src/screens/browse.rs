@@ -411,8 +411,9 @@ impl BrowseScreen {
         }
     }
 
-    /// Signed out, Channels lists the local groups' channels: a group changed (a channel added
-    /// from a card's menu, a group deleted), so that list loads again.
+    /// Signed out, Channels lists the channels subscribed to on this TV and the local groups'
+    /// channels, and Subscriptions shows the former's videos: after a change (a channel subscribed
+    /// to or added from a card's menu, a group deleted), those lists load again.
     fn reload_group_channels(&mut self, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) {
         let rev = cx.views.store.groups_rev;
         if rev == self.groups_rev_seen {
@@ -421,9 +422,10 @@ impl BrowseScreen {
         self.groups_rev_seen = rev;
         // A group on screen that was deleted: back to the section.
         self.leave_missing_section(cx, fx);
-        let key = FeedKey::Section(Section::Channels);
-        if !cx.views.store.signed_in && cx.views.store.feed(&key).is_some() {
-            fx.push(Fx::App(YtFx::Load(key)));
+        for key in [FeedKey::Section(Section::Channels), FeedKey::Section(Section::Subscriptions)] {
+            if !cx.views.store.signed_in && cx.views.store.feed(&key).is_some() {
+                fx.push(Fx::App(YtFx::Load(key)));
+            }
         }
     }
 
@@ -587,8 +589,14 @@ impl Machine<YtHost> for BrowseScreen {
                     self.grid = Grid::new(self.entry, spec());
                     self.stack = Stack::new(self.entry).clipped(Rect::new(0.0, 0.0, 1920.0, 1080.0));
                 }
-                // Back from sign-in or settings: feeds may have been cleared.
-                if cx.views.store.feed(&self.key()).is_none() {
+                // Back from sign-in or settings: feeds may have been cleared. Signed out, an empty
+                // Home loads again too: once something was watched, YouTube recommends from it
+                // (the TV's visitor, #69).
+                let feed = cx.views.store.feed(&self.key());
+                let empty_home = !cx.views.store.signed_in
+                    && self.key() == FeedKey::Section(Section::Home)
+                    && feed.is_some_and(|f| f.cards.is_empty() && !f.loading);
+                if feed.is_none() || empty_home {
                     fx.push(Fx::App(YtFx::Load(self.key())));
                 }
                 fx.invalidate(plx_machine::present::Provenance::Nav);

@@ -147,6 +147,12 @@ pub fn empty_text(key: &FeedKey) -> (&'static str, &'static str) {
             "No channels with notifications yet",
             "Turn on Notify me of new videos from this channel in the player's options to see its new videos here.",
         ),
+        FeedKey::Section(crate::store::Section::Subscriptions) if yt_core::local_subs::is_empty() => {
+            ("No subscriptions yet", "Subscribe to a channel to see its new videos here.")
+        }
+        // Signed out (signed in, Home is never empty): YouTube recommends from what this TV
+        // watched (#69).
+        FeedKey::Section(crate::store::Section::Home) => ("Nothing here yet", "Home fills with recommendations once you watch a few videos."),
         _ => ("Nothing here yet", ""),
     }
 }

@@ -989,6 +989,12 @@ fn on_event(status: &Mutex<Status>, msg: &str) {
 /// started again gets a tracker of its own instead of a second one).
 #[cfg(not(windows))]
 fn track_history(video_id: &str, session: &Mutex<Option<yt_core::session::Session>>, status: &Arc<Mutex<Status>>, gen: &std::sync::atomic::AtomicU64, my_gen: u64) {
+    // Signed out the reports come from the signed-out TV client, whose call needs the player
+    // script prepared: done here, outside the session lock, as it is slow the first time (#69).
+    let unsigned = crate::host::with_session(session, |s| Ok((!s.signed_in()).then(|| (s.http.clone(), s.cfg.player_url.clone()))));
+    if let Ok(Some((http, Some(url)))) = unsigned {
+        let _ = yt_core::jsc::Player::load(&http, &url);
+    }
     let mut t = match crate::host::with_session(session, |s| s.tracking_for(video_id)) {
         Ok(t) => t,
         Err(e) => {

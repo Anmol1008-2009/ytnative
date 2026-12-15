@@ -207,9 +207,11 @@ pub fn resume_ms_from_tile(tile: &Value, length_secs: Option<f64>) -> Option<u64
 
 impl Session {
     /// Signed-in TV `player` call, used only for its tracking URLs (its formats are SABR-only).
+    /// Signed out, the signed-out TV client's: its reports go to the TV's visitor, which YouTube's
+    /// Home then recommends from (#69).
     pub fn tracking_for(&mut self, video_id: &str) -> Result<Tracking> {
         if !self.signed_in() {
-            bail!("tracking needs a signed-in session");
+            return self.tracking_signed_tv(video_id);
         }
         let pr = self.raw(
             "player",
@@ -272,6 +274,11 @@ impl Session {
         }
         if let Some(p) = &self.page_id {
             req = req.header("X-Goog-PageId", p);
+        }
+        // Signed out, this ties the watching to the TV's visitor id, which is what YouTube's Home
+        // recommends from (SmartTube's "empty Home fix", #69).
+        if let Some(v) = &self.cfg.visitor_data {
+            req = req.header("X-Goog-Visitor-Id", v);
         }
         let status = req.send()?.status();
         if !status.is_success() {
@@ -566,3 +573,47 @@ mod tests {
     }
 }
 
+
+/// Signed out with a kept visitor id: do watch reports make YouTube's Home recommend (#69)?
+/// `cargo test -p yt-core live_anonymous_home -- --ignored --nocapture`
+#[cfg(test)]
+mod live_anon {
+    use super::*;
+
+    fn home_videos(s: &mut Session) -> usize {
+        let v = s.raw("browse", json!({ "browseId": "FEwhat_to_watch" })).unwrap();
+        let t = v.to_string();
+        let mut ids: Vec<&str> = t.match_indices("\"videoId\":\"").map(|(i, _)| &t[i + 11..i + 22]).collect();
+        ids.sort();
+        ids.dedup();
+        ids.len()
+    }
+
+    #[test]
+    #[ignore]
+    fn live_anonymous_home() {
+        let http = crate::net::builder().timeout(std::time::Duration::from_secs(30)).build().unwrap();
+        let cfg = crate::bootstrap::fetch(&http).unwrap();
+        let mut s = Session { http, cfg, token: None, account: None, page_id: None, persona: None };
+        println!("visitor {:?}", s.cfg.visitor_data.as_deref().map(|v| &v[..8]));
+        println!("home before: {} videos", home_videos(&mut s));
+        for id in ["dQw4w9WgXcQ", "kJQP7kiw5Fk", "9bZkp7q19f0"] {
+            let mut t = match s.tracking_for(id) {
+                Ok(t) => t,
+                Err(e) => {
+                    println!("{id}: {e:#}");
+                    continue;
+                }
+            };
+            println!("{id}: tracking ok");
+            let len = t.length_secs;
+            println!("  start {:?}", s.report_start(&mut t, 0.0));
+            println!("  progress {:?}", s.report_progress(&mut t, len * 0.5, true));
+            println!("  end {:?}", s.report_end(&mut t, len));
+        }
+        for wait in [5u64, 20, 40] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            println!("home after +{wait}s: {} videos", home_videos(&mut s));
+        }
+    }
+}

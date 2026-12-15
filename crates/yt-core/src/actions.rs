@@ -594,16 +594,45 @@ impl Session {
         self.rate(video_id, Rating::None)
     }
 
+    /// Signed out, the channel goes to the list on this TV (`crate::local_subs`, #68).
     pub fn subscribe(&mut self, channel_id: &str, params: Option<&str>) -> Result<()> {
+        if !self.signed_in() {
+            let c = self.channel_ref(channel_id);
+            return crate::local_subs::set(c, true).map(drop);
+        }
         self.signed_raw("subscription/subscribe", subscribe_body(channel_id, params)).map(drop)
     }
 
     pub fn unsubscribe(&mut self, channel_id: &str, params: Option<&str>) -> Result<()> {
+        if !self.signed_in() {
+            return crate::local_subs::set(crate::channel_groups::ChannelRef::new(channel_id), false).map(drop);
+        }
         self.signed_raw("subscription/unsubscribe", subscribe_body(channel_id, params)).map(drop)
     }
 
-    /// Subscribe button state of a channel (from its TV browse page).
+    /// A channel's name and picture, from its page's header (just its id when that fails).
+    fn channel_ref(&mut self, channel_id: &str) -> crate::channel_groups::ChannelRef {
+        let mut c = crate::channel_groups::ChannelRef::new(channel_id);
+        if let Ok(r) = self.raw("browse", json!({ "browseId": channel_id })) {
+            let h = find(&r, "channelHeaderRenderer").unwrap_or(&Value::Null);
+            c.title = text(&h["title"]).unwrap_or_default();
+            c.icon = h["avatar"]["thumbnails"].as_array().and_then(|t| t.last()).and_then(|t| t["url"].as_str()).map(str::to_string);
+        }
+        c
+    }
+
+    /// Subscribe button state of a channel (from its TV browse page). Signed out: whether it is
+    /// on the list on this TV (#68).
     pub fn subscribe_info(&mut self, channel_id: &str) -> Result<Option<SubscribeInfo>> {
+        if !self.signed_in() {
+            return Ok(Some(SubscribeInfo {
+                channel_id: channel_id.to_string(),
+                subscribed: crate::local_subs::contains(channel_id),
+                subscribe_params: None,
+                unsubscribe_params: None,
+                notifications: Vec::new(),
+            }));
+        }
         let r = self.raw("browse", json!({ "browseId": channel_id }))?;
         Ok(subscribe_info(&r))
     }

@@ -2,7 +2,8 @@
 //!
 //! A bundle carries `settings.json` (which also holds the blocked channels and other content
 //! filters), `channel_groups.json`, `local_playlists.json` (the playlists on this TV),
-//! `search_history.json` and `player_memory.json`. The signed-in
+//! `search_history.json`, `player_memory.json`, `bell_channels.json` and
+//! `local_subscriptions.json` (channels subscribed to without an account). The signed-in
 //! accounts (`accounts.json`) are included only when the user opts in
 //! ([`BackupOptions::include_accounts`]); such a bundle is flagged `contains_sign_in_tokens`
 //! because anyone holding the file can use those YouTube sign-ins. Restoring accounts is likewise
@@ -29,6 +30,7 @@ pub const FILES: &[&str] = &[
     crate::search_history::FILE_NAME,
     crate::memory::FILE_NAME,
     crate::bell_channels::FILE_NAME,
+    crate::local_subs::FILE_NAME,
 ];
 /// Holds the sign-in tokens; only with explicit opt-in.
 pub const ACCOUNTS_FILE: &str = "accounts.json";
@@ -141,6 +143,7 @@ pub fn validate(b: &Bundle) -> Result<()> {
             crate::bell_channels::FILE_NAME => {
                 serde_json::from_value::<crate::bell_channels::BellChannels>(v.clone()).map(drop)
             }
+            crate::local_subs::FILE_NAME => serde_json::from_value::<crate::local_subs::LocalSubs>(v.clone()).map(drop),
             ACCOUNTS_FILE => serde_json::from_value::<crate::accounts::Store>(v.clone()).map(drop),
             _ => Ok(()),
         };
@@ -238,6 +241,7 @@ pub fn restore_into(data_dir: &Path, b: &Bundle, opts: RestoreOptions) -> Result
     }
     r.restored = todo.into_iter().map(|(n, _)| n.clone()).collect();
     crate::bell_channels::reload();
+    crate::local_subs::reload();
     Ok(r)
 }
 

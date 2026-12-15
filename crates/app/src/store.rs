@@ -373,8 +373,8 @@ pub struct Store {
     pub accounts: Vec<AccountRow>,
     /// Local channel groups: (id, title).
     pub groups: Vec<(String, String)>,
-    /// Goes up each time the groups are read again (after a change to them): a signed-out
-    /// Channels section, made of the groups' channels, then loads again.
+    /// Goes up each time the groups are read again (after any action): a signed-out Channels
+    /// section, made of the groups' channels, and Subscriptions then load again.
     pub groups_rev: u32,
     /// Subscribe state per channel id (from YouTube, updated optimistically).
     pub subscribed: HashMap<String, bool>,

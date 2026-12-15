@@ -327,7 +327,7 @@ fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs,
 /// webOS TV Lite, the webOS LG licenses to other brands (JVC and others): `webos_name` in nyx's
 /// os_info is "webOS TV Lite" there and "webOS TV" on LG's own sets.
 #[cfg(not(windows))]
-fn tv_lite() -> bool {
+pub(crate) fn tv_lite() -> bool {
     lite_name(&plx_platform::tv::device::info().name)
 }
 

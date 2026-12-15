@@ -37,15 +37,16 @@ const LANE_SLICE: Duration = Duration::from_millis(3);
 /// on the system player.
 ///
 /// Off on webOS 5+, which has the system player for other speeds. On by default on webOS 4 (the ACB
-/// plane), which has no other engine: without it every speed was refused there. Kodi and
+/// plane) and on webOS TV Lite, which have no other engine: without it every speed was refused there. Kodi and
 /// youtube-webos-cobalt-adfree load every pipeline with it and change speed with SetPlayRate.
 const TRICK_PLAY: bool = false;
-/// webOS 4: any height (there is no system player to hand a speed to).
+/// webOS 4 and webOS TV Lite: any height (there is no system player to hand a speed to; on TV
+/// Lite it stops loading the video, #56, so every speed was refused there, #62).
 fn trick_play_here(live: bool, height: u32) -> bool {
     if live {
         return false;
     }
-    if crate::vplane::feed() {
+    if crate::vplane::feed() || crate::player::tv_lite() {
         return true;
     }
     TRICK_PLAY && height >= TRICK_MIN_HEIGHT

@@ -3,3 +3,4 @@
 - New: times written in comments and in the description (like 12:34) are highlighted and can be jumped to. OK on a comment with a time jumps there (or offers the jump and the replies), and a video without chapters lists the description's times instead. A jump into a SponsorBlock segment plays it instead of skipping it
 - New: the remote's Play button on a video's tile starts the video, as OK does
 - Fixed: engine B could not play a live stream that had just ended ("format has no initRange"). Until YouTube turns it into a normal video it is played from its live segments, from the start, with seeking
+- Fixed: on webOS TV Lite sets (other brands' TVs running LG's webOS) every playback speed other than 1x was refused. The app's own player now changes the speed in place there; if the TV can't, the video stays at 1x. Thanks @CaptechOmar for the reports (#62)

@@ -315,6 +315,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
                 |s, d| s.codec = cycle(&[Codec::Avc, Codec::Vp9, Codec::Av1], s.codec, d),
             ),
             Opt("HDR", |s| on_off(s.hdr), |s, _| s.hdr = !s.hdr),
+            Opt("Fast video start (experimental)", |s| on_off(s.fast_start), |s, _| s.fast_start = !s.fast_start),
             Opt("Audio delay", |s| format!("{:+} ms", s.audio_delay_ms).replace("+0 ms", "0 ms"), |s, d| {
                 let steps: Vec<i32> = (-10..=10).map(|i| i * 50).collect();
                 s.audio_delay_ms = cycle(&steps, s.audio_delay_ms, d)

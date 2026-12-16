@@ -695,6 +695,7 @@ impl AppRig {
             settings.save();
         }
         crate::textin::set_wanted(settings.tv_keyboard);
+        yt_core::streams::set_fast_start(settings.fast_start);
         let store = Store::new(settings);
         let mut rig = AppRig {
             video_target: [0.0, 0.0, 1920.0, 1080.0],
@@ -858,6 +859,7 @@ impl AppRig {
     /// rest (the language, the keyboard choice and whatever else is set up once at the start).
     fn reload_restored(&mut self) {
         self.store.settings = Settings::load();
+        yt_core::streams::set_fast_start(self.store.settings.fast_start);
         // A channel's own subtitle choice in force goes with the settings it was laid over.
         self.subs_global = None;
         self.store.local = yt_core::local_playlists::Store::load();
@@ -3342,6 +3344,7 @@ impl Rig<YtHost> for AppRig {
                 let continue_row = self.store.settings.continue_watching_home;
                 f(&mut self.store.settings);
                 self.save_settings();
+                yt_core::streams::set_fast_start(self.store.settings.fast_start);
                 // "The TV Home row shows" changed: the cards on the TV's home are the old feed's
                 // still; they go and the new feed's come at once (the next frame tick publishes).
                 if self.store.settings.home_row_source != home_row_source {

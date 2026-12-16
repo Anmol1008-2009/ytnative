@@ -390,7 +390,7 @@ impl Player {
         if refused {
             // Reset on the worker: the session lock can be held across a network call.
             crate::log("player: the last video's stream was refused; starting from a fresh session, TV client first");
-            yt_core::streams::prefer_tv_client();
+            yt_core::streams::prefer_tv_client_once();
         }
         let my_gen = self.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let gen = self.gen.clone();
@@ -481,13 +481,30 @@ impl Player {
             let prefs = self.feed_prefs.clone().unwrap_or_else(|| crate::feed::Prefs::new(2160, crate::feed::VideoCodec::Vp9));
             self.feed.status = self.status.clone();
             let wid = self.window.as_ref().map(|w| w.to_string_lossy().into_owned());
+            // The ring's URLs may be refused partway (YouTube cuts many videos off after about a
+            // minute, 2026-12): the TV client's, which play to the end, are prepared in the
+            // background a little after the start, so the move to them is only a URL swap.
+            let reserve: Arc<Mutex<Option<yt_core::streams::Resolved>>> = Arc::new(Mutex::new(None));
+            let live = h.resolved.hls.is_some() || h.resolved.dash_live.is_some();
+            if !live && !yt_core::streams::from_tv_client(&h.resolved) {
+                prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone());
+            }
             let (sess, vid, status) = (h.session.clone(), h.video_id.clone(), self.status.clone());
             let refresh = crate::feed::source::refresher(move || {
-                crate::log(&format!("player: {vid}: stream URL refused; resolving again with a fresh session, TV client first"));
-                yt_core::streams::prefer_tv_client();
+                if let Some(r) = reserve.lock().unwrap().take() {
+                    crate::log(&format!("player: {vid}: stream URL refused; moving on to the TV client's prepared URLs"));
+                    return Some(r);
+                }
+                crate::log(&format!("player: {vid}: stream URL refused; resolving again through the TV client"));
                 status.lock().unwrap().switching_source = true;
                 plx_machine::present::wake_from_worker();
-                let fresh = yt_core::session::Session::new().and_then(|mut s| s.resolve(&vid).map(|r| (s, r)));
+                let fresh = yt_core::session::Session::new().and_then(|mut s| {
+                    let r = s.resolve_tv(&vid).or_else(|e| {
+                        crate::log(&format!("player: TV client: {e:#}; trying the others"));
+                        s.resolve(&vid)
+                    });
+                    r.map(|r| (s, r))
+                });
                 status.lock().unwrap().switching_source = false;
                 match fresh {
                     Ok((s, r)) => {
@@ -1378,4 +1395,27 @@ mod publish_tests {
         assert!(publish(&slot, &|| true, 3));
         assert_eq!(slot.lock().unwrap().take(), Some(3));
     }
+}
+
+/// Resolves `video_id` through the TV client on a worker, a few seconds after the start (not to
+/// compete with it), into `reserve`; given up when another video starts (`gen` moves on).
+fn prepare_tv_reserve(video_id: String, my_gen: u64, gen: Arc<std::sync::atomic::AtomicU64>, reserve: Arc<Mutex<Option<yt_core::streams::Resolved>>>) {
+    let current = move || gen.load(std::sync::atomic::Ordering::SeqCst) == my_gen;
+    let _ = plx_base::task::spawn("tv-reserve", move || {
+        for _ in 0..8 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if !current() {
+                return;
+            }
+        }
+        let t = std::time::Instant::now();
+        match yt_core::session::Session::new().and_then(|mut s| s.resolve_tv(&video_id)) {
+            Ok(r) if current() => {
+                crate::log(&format!("player: {video_id}: TV client's URLs ready in reserve ({} ms)", t.elapsed().as_millis()));
+                *reserve.lock().unwrap() = Some(r);
+            }
+            Ok(_) => {}
+            Err(e) => crate::log(&format!("player: {video_id}: no TV client reserve: {e:#}")),
+        }
+    });
 }

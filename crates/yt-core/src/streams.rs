@@ -85,42 +85,31 @@ pub fn last_failure() -> String {
     LAST_FAILURE.lock().unwrap().clone()
 }
 
-/// A stream from the ring was refused in the middle of a video (2026-12-16: visionos and android_vr
-/// URLs answer 403 after about the first minute of many videos, while the TV client's play to the
-/// end). From then on the TV client is asked first. Remembered in [`TV_FIRST_FILE`] (the time it
-/// last happened) for [`TV_FIRST_DAYS`], after which the ring is tried first again.
-static TV_FIRST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(UNKNOWN);
-const UNKNOWN: u8 = 2;
-pub const TV_FIRST_FILE: &str = "tv-client-first.txt";
-const TV_FIRST_DAYS: u64 = 30;
+/// YouTube refuses the ring's streams partway (2026-12-16: visionos and android_vr URLs answer 403
+/// after about the first minute of many videos, while the TV client's play to the end). Videos
+/// start on the ring (fast); the player prepares the TV client's URLs in the background
+/// ([`resolve_tv`]) and moves on to them when the ring's are refused. A player that cannot swap
+/// URLs (engine A) restarts the video instead, with the TV client asked first once
+/// ([`prefer_tv_client_once`]).
+static TV_FIRST_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// The next [`resolve`] asks the TV client first (once).
+pub fn prefer_tv_client_once() {
+    TV_FIRST_ONCE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The remembered switch is still in force at `now` (it was made at `since`).
-fn tv_first_holds(since: u64, now: u64) -> bool {
-    since <= now && now - since < TV_FIRST_DAYS * 86_400
+/// The stream came from the TV client (its URLs are not cut off partway).
+pub fn from_tv_client(r: &Resolved) -> bool {
+    matches!(r.client, Client::Tv | Client::TvKids) || matches!(r.client, Client::Profile(p) if p.key == "tv_signed_in")
 }
 
-fn tv_first() -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
-    match TV_FIRST.load(Relaxed) {
-        UNKNOWN => {
-            let since = std::fs::read_to_string(crate::paths::data_file(TV_FIRST_FILE)).ok().and_then(|t| t.trim().parse::<u64>().ok());
-            let on = since.is_some_and(|s| tv_first_holds(s, now_secs()));
-            TV_FIRST.store(on as u8, Relaxed);
-            on
-        }
-        v => v == 1,
+/// The TV client's streams for `video_id` (signed in with `bearer`, else signed out); its refusal
+/// is an error.
+pub fn resolve_tv(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Option<&str>) -> Result<Resolved> {
+    match tv_as(api, video_id, bearer, page_id)? {
+        Ok(r) => Ok(r),
+        Err(reason) => bail!("{reason}"),
     }
-}
-
-/// A resolved stream was refused partway: resolve with the TV client first from now on (and in
-/// later runs, for [`TV_FIRST_DAYS`]).
-pub fn prefer_tv_client() {
-    TV_FIRST.store(1, std::sync::atomic::Ordering::Relaxed);
-    let _ = std::fs::write(crate::paths::data_file(TV_FIRST_FILE), now_secs().to_string());
 }
 
 pub fn resolve(api: &Api, video_id: &str, bearer: Option<&str>) -> Result<Resolved> {
@@ -136,7 +125,7 @@ pub fn resolve_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Opti
     // Direct URLs, but nothing the TV's DASH player takes (no H.264 + AAC with ranges): kept in
     // case no later client does better (engine B still plays VP9/AV1).
     let mut partial: Option<Resolved> = None;
-    if tv_first() {
+    if TV_FIRST_ONCE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         match tv_as(api, video_id, bearer, page_id) {
             Ok(Ok(r)) => return Ok(r),
             Ok(Err(reason)) => eprintln!("[streams] {video_id}: TV client first: refused: {reason}"),
@@ -685,15 +674,3 @@ mod reason_tests {
     }
 }
 
-#[cfg(test)]
-mod tv_first_tests {
-    #[test]
-    fn remembered_for_thirty_days() {
-        let day = 86_400;
-        assert!(super::tv_first_holds(1000, 1000));
-        assert!(super::tv_first_holds(1000, 1000 + 29 * day));
-        assert!(!super::tv_first_holds(1000, 1000 + 30 * day));
-        // A clock set back: not trusted.
-        assert!(!super::tv_first_holds(5000, 1000));
-    }
-}

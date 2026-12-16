@@ -214,6 +214,13 @@ impl Session {
         crate::streams::resolve_as(&self.api(), video_id, bearer.as_deref(), self.page_id.as_deref())
     }
 
+    /// The TV client's streams for a video ([`crate::streams::resolve_tv`]): URLs that are not cut
+    /// off partway, prepared while the ring's play.
+    pub fn resolve_tv(&mut self, video_id: &str) -> Result<crate::streams::Resolved> {
+        let bearer = if self.is_kids() { None } else { self.bearer()? };
+        crate::streams::resolve_tv(&self.api(), video_id, bearer.as_deref(), self.page_id.as_deref())
+    }
+
     /// Search suggestions (the same endpoint SmartTube uses for the TV keyboard).
     pub fn suggestions(&self, prefix: &str) -> Result<Vec<String>> {
         let url = "https://suggestqueries-clients6.youtube.com/complete/search";

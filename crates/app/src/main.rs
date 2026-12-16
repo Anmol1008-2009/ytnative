@@ -270,6 +270,8 @@ fn main() {
         plx_platform::tv::launch::offer(&arg);
     }
     yt_core::paths::set_data_dir(data_dir());
+    // 0.2.95 remembered "TV client first" here; videos now start on the faster clients again.
+    let _ = std::fs::remove_file(yt_core::paths::data_file("tv-client-first.txt"));
     log("ytnative: boot");
 
     unsafe {

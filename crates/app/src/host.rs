@@ -96,6 +96,8 @@ pub enum YtArg {
     SearchFilters(String),
     /// The automatic check found a newer version.
     UpdatePrompt,
+    /// The release notes after an update (`whats_new.rs`).
+    WhatsNew,
     /// The logs on screen and as a download for a phone.
     ProblemReport,
     /// The live chat of the live stream playing, beside it.
@@ -139,6 +141,7 @@ impl ScreenArg for YtArg {
             YtArg::GroupMenu(_) => 41,
             YtArg::Share(..) => 37,
             YtArg::UpdatePrompt => 20,
+            YtArg::WhatsNew => 45,
             YtArg::ProblemReport => 33,
             YtArg::LiveChat => 21,
         })
@@ -429,6 +432,7 @@ impl Mounter<YtHost> for Mount {
             YtArg::SubtitleMenu => Box::new(screens::menu::MenuScreen::subtitles(entry, cx)),
             YtArg::BellMenu => Box::new(screens::menu::MenuScreen::bell(entry, cx)),
             YtArg::UpdatePrompt => Box::new(screens::menu::MenuScreen::update(entry)),
+            YtArg::WhatsNew => Box::new(screens::whats_new::WhatsNewScreen::new(entry)),
             YtArg::Accounts => Box::new(screens::accounts::AccountsScreen::new(entry)),
             YtArg::AccountsSwitch => Box::new(screens::accounts::AccountsScreen::switcher(entry)),
             YtArg::WhoIsWatching => Box::new(screens::accounts::WhoScreen::new(entry)),
@@ -679,8 +683,12 @@ pub struct AppRig {
 
 impl AppRig {
     pub fn new() -> Self {
+        let existed = yt_core::paths::data_file("settings.json").exists();
         let mut settings = Settings::load();
         crate::device::apply_once(&mut settings);
+        if crate::whats_new::on_start(&mut settings, existed) {
+            settings.save();
+        }
         // The TV's keyboard crashed the app on this TV (#49): ytnative's keys, shown in Settings.
         if crate::textin::check_crash_mark() && settings.tv_keyboard {
             settings.tv_keyboard = false;

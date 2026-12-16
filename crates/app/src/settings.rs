@@ -387,6 +387,10 @@ pub struct Settings {
     /// "Who's watching?" at start when there is more than one account; off by default (a new
     /// name, so the "on" saved by the first builds is not kept).
     pub ask_who_at_start: bool,
+    /// "What's new" (the release notes) at the first start after an update (`whats_new.rs`).
+    pub show_whats_new: bool,
+    /// The version the app last started as: a newer one at the start shows what's new.
+    pub last_seen_version: String,
     pub controls_time: ControlsTime,
     pub ok_action: OkAction,
     /// CH+ / CH- in the player.
@@ -631,6 +635,8 @@ impl Default for Settings {
             left_opens_sidebar: true,
             ask_sign_in: true,
             ask_who_at_start: false,
+            show_whats_new: true,
+            last_seen_version: String::new(),
             controls_time: ControlsTime::Remaining,
             ok_action: OkAction::Controls,
             channel_keys: KeyPair::Video,

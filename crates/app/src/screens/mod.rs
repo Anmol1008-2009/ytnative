@@ -15,3 +15,4 @@ pub mod search;
 pub mod settings;
 pub mod settings_search;
 pub mod signin;
+pub mod whats_new;

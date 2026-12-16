@@ -52,6 +52,7 @@ mod textin;
 mod tvhealth;
 mod ui;
 mod update;
+mod whats_new;
 #[cfg_attr(windows, allow(dead_code))] // engine A and B's parts are used by the TV build only
 mod video_details;
 #[cfg(not(windows))]
@@ -807,6 +808,11 @@ fn main() {
             // video; the question waits until the player is closed).
             if !rig.player.active() && matches!(d.top_screen().map(|s| s.name()), Some("browse" | "feed")) && update::take_prompt() {
                 d.request(MachineId::Nav, NavOp::Present(YtArg::UpdatePrompt));
+            }
+            // The first start after an update: what's new, on a list screen (never over a video;
+            // after "Who's watching?", which is its own screen).
+            if !rig.player.active() && matches!(d.top_screen().map(|s| s.name()), Some("browse" | "feed")) && whats_new::take_due(now) {
+                d.request(MachineId::Nav, NavOp::Push(YtArg::WhatsNew));
             }
             // Back after a long time away: "Who's watching?" on a list screen (never over a video).
             if who_due.is_some_and(|due| now.wrapping_sub(due) as i32 >= 0) {

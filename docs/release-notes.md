@@ -1,2 +1,3 @@
 - **Fixed (playback): videos start as fast as before 0.2.95, and still play past the first minute.** They start on the faster clients again; a few seconds in, the player prepares the TV client's links in the background and moves on to them without a pause when YouTube cuts the stream
 - Changed: when a video has subtitles in one language only, the subtitle button switches them on and off without opening the menu
+- New: after an update, a "What's new" window lists the changes of every version since the one you had (it scrolls when long). It can be opened again, or switched off, in Settings → Account & about

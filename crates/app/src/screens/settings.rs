@@ -632,6 +632,8 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
             Info("Version", |_| app_version().into()),
             Info("Update", |_| update_text()),
             Action("Check for updates", |_| crate::update::check_now()),
+            Action("What's new", |fx| fx.push(Fx::Nav(NavOp::Push(YtArg::WhatsNew)))),
+            Opt("Show what's new after an update", |s| on_off(s.show_whats_new), |s, _| s.show_whats_new = !s.show_whats_new),
             Info("Source", |_| "github.com/danzig666/ytnative".into()),
             ];
             // Below "Check for updates", so the focus stays on it when this row appears.

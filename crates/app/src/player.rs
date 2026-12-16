@@ -484,18 +484,25 @@ impl Player {
             // The ring's URLs may be refused partway (YouTube cuts many videos off after about a
             // minute, 2026-12): the TV client's, which play to the end, are prepared in the
             // background a little after the start, so the move to them is only a URL swap.
-            let reserve: Arc<Mutex<Option<yt_core::streams::Resolved>>> = Arc::new(Mutex::new(None));
+            let reserve: Arc<Mutex<Reserve>> = Arc::new(Mutex::new(Reserve::None));
             let live = h.resolved.hls.is_some() || h.resolved.dash_live.is_some();
+            let started = std::time::Instant::now();
             if !live && !yt_core::streams::from_tv_client(&h.resolved) {
-                prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone());
+                prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone(), started);
             }
             let (sess, vid, status) = (h.session.clone(), h.video_id.clone(), self.status.clone());
             let refresh = crate::feed::source::refresher(move || {
-                if let Some(r) = reserve.lock().unwrap().take() {
-                    crate::log(&format!("player: {vid}: stream URL refused; moving on to the TV client's prepared URLs"));
-                    return Some(r);
+                let at = started.elapsed().as_millis();
+                // Still being prepared: waited for (a second resolve beside it would be slower).
+                let wait = std::time::Instant::now();
+                while matches!(*reserve.lock().unwrap(), Reserve::Pending) && wait.elapsed() < std::time::Duration::from_secs(20) {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
                 }
-                crate::log(&format!("player: {vid}: stream URL refused; resolving again through the TV client"));
+                if let Reserve::Ready(r) = std::mem::replace(&mut *reserve.lock().unwrap(), Reserve::None) {
+                    crate::log(&format!("player: {vid}: stream URL refused at {at} ms; moving on to the TV client's prepared URLs (waited {} ms)", wait.elapsed().as_millis()));
+                    return Some(*r);
+                }
+                crate::log(&format!("player: {vid}: stream URL refused at {at} ms; resolving again through the TV client"));
                 status.lock().unwrap().switching_source = true;
                 plx_machine::present::wake_from_worker();
                 let fresh = yt_core::session::Session::new().and_then(|mut s| {
@@ -1397,25 +1404,43 @@ mod publish_tests {
     }
 }
 
-/// Resolves `video_id` through the TV client on a worker, a few seconds after the start (not to
-/// compete with it), into `reserve`; given up when another video starts (`gen` moves on).
-fn prepare_tv_reserve(video_id: String, my_gen: u64, gen: Arc<std::sync::atomic::AtomicU64>, reserve: Arc<Mutex<Option<yt_core::streams::Resolved>>>) {
+/// The TV client's URLs prepared beside the ring's ([`prepare_tv_reserve`]).
+enum Reserve {
+    None,
+    Pending,
+    Ready(Box<yt_core::streams::Resolved>),
+}
+
+/// Resolves `video_id` through the TV client on a worker, a moment after the start (not to
+/// compete with its first requests), into `reserve`; given up when another video starts (`gen`
+/// moves on). YouTube's cutoff is by the bytes fetched, and engine B reads well ahead, so the
+/// refusal can come within seconds.
+fn prepare_tv_reserve(video_id: String, my_gen: u64, gen: Arc<std::sync::atomic::AtomicU64>, reserve: Arc<Mutex<Reserve>>, started: std::time::Instant) {
     let current = move || gen.load(std::sync::atomic::Ordering::SeqCst) == my_gen;
-    let _ = plx_base::task::spawn("tv-reserve", move || {
-        for _ in 0..8 {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            if !current() {
-                return;
-            }
+    *reserve.lock().unwrap() = Reserve::Pending;
+    let slot = reserve.clone();
+    let spawned = plx_base::task::spawn("tv-reserve", move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if !current() {
+            *reserve.lock().unwrap() = Reserve::None;
+            return;
         }
+        crate::log(&format!("player: {video_id}: preparing the TV client's URLs (at {} ms)", started.elapsed().as_millis()));
         let t = std::time::Instant::now();
-        match yt_core::session::Session::new().and_then(|mut s| s.resolve_tv(&video_id)) {
-            Ok(r) if current() => {
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| yt_core::session::Session::new().and_then(|mut s| s.resolve_tv(&video_id))));
+        let mut slot = reserve.lock().unwrap();
+        *slot = Reserve::None;
+        match got {
+            Ok(Ok(r)) if current() => {
                 crate::log(&format!("player: {video_id}: TV client's URLs ready in reserve ({} ms)", t.elapsed().as_millis()));
-                *reserve.lock().unwrap() = Some(r);
+                *slot = Reserve::Ready(Box::new(r));
             }
-            Ok(_) => {}
-            Err(e) => crate::log(&format!("player: {video_id}: no TV client reserve: {e:#}")),
+            Ok(Ok(_)) => crate::log(&format!("player: {video_id}: TV client's URLs ready, but another video started")),
+            Ok(Err(e)) => crate::log(&format!("player: {video_id}: no TV client reserve: {e:#}")),
+            Err(_) => crate::log(&format!("player: {video_id}: no TV client reserve: the worker panicked")),
         }
     });
+    if spawned.is_none() {
+        *slot.lock().unwrap() = Reserve::None;
+    }
 }

@@ -3015,6 +3015,15 @@ fn group_channels_page() -> yt_core::model::Page {
     Page { tabs, ..Default::default() }
 }
 
+/// Signed out, History: the videos played on this TV, most recent first (#69).
+fn local_history() -> yt_core::model::Page {
+    let items = yt_core::memory::PlayerMemory::load().history();
+    if items.is_empty() {
+        return Default::default();
+    }
+    yt_core::model::Page { shelves: vec![yt_core::model::Shelf { items, ..Default::default() }], ..Default::default() }
+}
+
 /// Signed out, Subscriptions: the newest videos of the channels subscribed to on this TV, from
 /// their RSS feeds, as a channel group's page (#68).
 fn local_subscriptions(http: &reqwest::blocking::Client) -> anyhow::Result<yt_core::model::Page> {
@@ -3049,6 +3058,8 @@ fn load_page(session: &Mutex<Option<yt_core::session::Session>>, epoch: u64, key
         // those subscribed to on this TV (#68).
         (None, FeedKey::Section(Section::Channels)) if !s.signed_in() => Ok(group_channels_page()),
         (None, FeedKey::Section(Section::Subscriptions)) if !s.signed_in() => local_subscriptions(&s.http),
+        // Signed out, History: the videos played on this TV (#69).
+        (None, FeedKey::Section(Section::History)) if !s.signed_in() => Ok(local_history()),
         (None, FeedKey::Section(sec)) => s.browse(sec.browse_id(), None),
         (None, FeedKey::Browse { id, params: None }) if id.starts_with("VL") => s.playlist_page(&id[2..]),
         (None, FeedKey::Browse { id, params }) => s.browse(id, params.as_deref()),

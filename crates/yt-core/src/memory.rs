@@ -18,7 +18,7 @@ pub const MAX_VIDEO_SPEEDS: usize = 500;
 pub const MAX_POSITIONS: usize = 500;
 pub const MAX_WATCH_DAYS: usize = 90;
 /// Cards kept for "Continue watching" (title, channel, thumbnail of a partly watched video).
-pub const MAX_VIDEOS: usize = 100;
+pub const MAX_VIDEOS: usize = 300;
 /// Videos taken out of "Continue watching" kept out.
 const MAX_CONTINUE_HIDDEN: usize = 300;
 /// Positions this close to the start are not worth resuming.
@@ -283,6 +283,19 @@ impl PlayerMemory {
             .collect()
     }
 
+    /// The videos played here with a kept card, most recently played first, each with how far
+    /// it was watched: the History page of a viewer without an account (#69).
+    pub fn history(&self) -> Vec<crate::model::Item> {
+        self.positions
+            .keys()
+            .filter_map(|id| {
+                let p = self.positions.peek(id)?;
+                let it = self.videos.peek(id)?;
+                Some(crate::model::Item { progress: p.percent(), ..it.clone() })
+            })
+            .collect()
+    }
+
     /// Adds `secs` of playback to today's (UTC) total.
     pub fn add_watch_time(&mut self, secs: u64) {
         self.add_watch_time_at(secs, crate::fsutil::now_secs());
@@ -435,5 +448,21 @@ mod tests {
         assert_eq!(m2.channel_speed("UC1"), Some(2.0));
         assert_eq!(m2.position("v"), Some(50));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn history_lists_played_videos_newest_first() {
+        let mut m = PlayerMemory::default();
+        let card = |id: &str| crate::model::Item { id: id.into(), title: id.into(), ..Default::default() };
+        m.set_position("a", 100, 600);
+        m.remember_video(&card("a"));
+        m.set_position("b", 590, 600);
+        m.remember_video(&card("b"));
+        m.set_position("c", 50, 600); // no card: left out
+        m.hide_from_continue("a"); // still in the history
+        let h = m.history();
+        assert_eq!(h.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(h[0].progress, Some(100));
+        assert_eq!(h[1].progress, Some(16));
     }
 }

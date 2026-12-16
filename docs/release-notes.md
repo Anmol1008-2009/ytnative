@@ -1,3 +1,4 @@
 - **Fixed (playback): videos no longer stop about a minute in.** The player now asks YouTube's TV client first, whose streams play to the end (a few seconds slower to start). New, off by default while it is tried out: Settings → Playback → Fast video start (experimental) starts videos on the faster clients and, a few seconds in, prepares the TV client's links in the background to move on to without a pause when YouTube cuts the stream
 - Changed: when a video has subtitles in one language only, the subtitle button switches them on and off without opening the menu
 - New: after an update, a "What's new" window lists the changes of every version since the one you had (it scrolls when long). It can be opened again, or switched off, in Settings → Account & about
+- Fixed: without an account, History lists the videos played on this TV, newest first, with how far each was watched (the last 300; not with Watch history off). Thanks @Sath8896

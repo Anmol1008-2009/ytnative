@@ -328,6 +328,9 @@ fn feed_reason(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs
         // whatever the engine setting (the system player has no way to shift the sound), except
         // for a speed engine B refused: the speed wins.
         Some(_) if delay => "audio delay",
+        // Fast video start: the ring's URLs are cut off about half a minute in, and only engine B
+        // moves on to the TV client's without a pause (engine A would have to start again).
+        Some(_) if prefer && !for_speed && yt_core::streams::fast_start() && !yt_core::streams::from_tv_client(resolved) => "fast video start",
         Some(c) if prefer && (c.video_codec != crate::feed::VideoCodec::H264 || c.video["height"].as_u64().unwrap_or(0) > 1080) => "engine setting",
         _ => return None,
     };

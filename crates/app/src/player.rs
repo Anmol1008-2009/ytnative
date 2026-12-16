@@ -485,12 +485,15 @@ impl Player {
             // minute, 2026-12): the TV client's, which play to the end, are prepared in the
             // background a little after the start, so the move to them is only a URL swap.
             let reserve: Arc<Mutex<Reserve>> = Arc::new(Mutex::new(Reserve::None));
-            let live = h.resolved.hls.is_some() || h.resolved.dash_live.is_some();
+            // Not `hls`: the ring (visionos) gives an HLS manifest for ordinary videos too.
+            let live = h.resolved.is_live || h.resolved.dash_live.is_some();
             let started = std::time::Instant::now();
             let from_tv = yt_core::streams::from_tv_client(&h.resolved);
             crate::log(&format!("player: {}: from the {:?} client{}", h.video_id, h.resolved.client, if live { " (live)".to_string() } else if from_tv { match yt_core::streams::ring_passed_over() { w if w.is_empty() => "; no reserve needed".to_string(), w => format!("; no reserve needed; the others: {w}") } } else { String::new() }));
             if !live && !from_tv {
-                prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone(), started);
+                // A resume past the ring's cutoff is refused at once: no head start for it then.
+                let delay = if h.start_ms.unwrap_or(0) > 0 { 0 } else { 1500 };
+                prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone(), started, delay);
             }
             let (sess, vid, status) = (h.session.clone(), h.video_id.clone(), self.status.clone());
             let refresh = crate::feed::source::refresher(move || {
@@ -1427,12 +1430,12 @@ enum Reserve {
 /// compete with its first requests), into `reserve`; given up when another video starts (`gen`
 /// moves on). YouTube's cutoff is by the bytes fetched, and engine B reads well ahead, so the
 /// refusal can come within seconds.
-fn prepare_tv_reserve(video_id: String, my_gen: u64, gen: Arc<std::sync::atomic::AtomicU64>, reserve: Arc<Mutex<Reserve>>, started: std::time::Instant) {
+fn prepare_tv_reserve(video_id: String, my_gen: u64, gen: Arc<std::sync::atomic::AtomicU64>, reserve: Arc<Mutex<Reserve>>, started: std::time::Instant, delay_ms: u64) {
     let current = move || gen.load(std::sync::atomic::Ordering::SeqCst) == my_gen;
     *reserve.lock().unwrap() = Reserve::Pending;
     let slot = reserve.clone();
     let spawned = plx_base::task::spawn("tv-reserve", move || {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         if !current() {
             *reserve.lock().unwrap() = Reserve::None;
             return;

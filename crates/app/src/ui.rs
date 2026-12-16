@@ -788,9 +788,10 @@ pub fn wrap_lines(m: &dyn plx_machine::machine::Measure, s: &str, w: f32, size: 
 /// A whole number written out in the interface language's digit grouping ("1,234,567" in
 /// English, "1 234 567" in Hungarian): counts are never shortened to "1.2K".
 pub fn full_count(n: u64) -> String {
+    // CLDR's grouping separators (a space as a narrow no-break space).
     let sep = match crate::i18n::current() {
-        "de" | "es" => ".",
-        "hu" | "fr" | "ru" => "\u{202F}",
+        "de" | "es" | "it" | "pt" | "nl" | "tr" | "da" | "ro" | "el" | "sr" | "hr" | "sl" | "ca" | "gl" | "az" | "id" | "vi" => ".",
+        "hu" | "fr" | "ru" | "uk" | "pl" | "cs" | "sk" | "bg" | "lt" | "lv" | "et" | "fi" | "sv" | "nb" | "sq" | "hy" | "ka" => "\u{202F}",
         _ => ",",
     };
     let digits = n.to_string();

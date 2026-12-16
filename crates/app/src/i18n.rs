@@ -310,7 +310,24 @@ mod tests {
         assert_eq!(date_words(0, 22, 11), "svētdiena, 22. novembris");
         set_language("he", "");
         assert_eq!(full_date(2026, 4, 23), "23 באפריל 2026");
+        // The 12-hour clock with the language's marker; the 24-hour clock everywhere alike.
+        use crate::screens::common::clock_text;
         set_language("en", "");
+        assert_eq!(clock_text(20, 29, false), "8:29 PM");
+        assert_eq!(clock_text(0, 5, false), "12:05 AM");
+        assert_eq!(clock_text(12, 0, false), "12:00 PM");
+        assert_eq!(clock_text(20, 29, true), "20:29");
+        assert_eq!(crate::ui::full_count(1_234_567), "1,234,567");
+        set_language("ja", "");
+        assert_eq!(clock_text(20, 29, false), "午後8:29");
+        set_language("ko", "");
+        assert_eq!(clock_text(9, 3, false), "오전 9:03");
+        set_language("hu", "");
+        assert_eq!(clock_text(20, 29, false), "8:29 du.");
+        assert_eq!(clock_text(20, 29, true), "20:29");
+        assert_eq!(crate::ui::full_count(1_234_567), "1\u{202F}234\u{202F}567");
+        set_language("it", "");
+        assert_eq!(crate::ui::full_count(1_234_567), "1.234.567");
         set_language("en", "");
         assert_eq!(tr("Settings"), "Settings");
     }

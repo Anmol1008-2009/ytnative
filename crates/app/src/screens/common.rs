@@ -351,21 +351,19 @@ pub fn clock_at(views: &Views<'_>, secs: i64) -> String {
     clock_text(h, m, views.store.settings.time_24h)
 }
 
-/// "HH:MM" on the 24-hour clock, or (English with the 12-hour clock chosen) the hour on the
-/// 12-hour clock with the part of the day in words ("9:41 in the evening"); never "AM" / "PM".
-/// The other interface languages tell the time on the 24-hour clock.
+/// "HH:MM" on the 24-hour clock, or the 12-hour clock with the language's AM / PM marker
+/// ("8:29 PM"; before the time in Japanese, Korean and Chinese: "午後8:29").
 pub fn clock_text(h: i64, m: i64, time_24h: bool) -> String {
-    if time_24h || crate::i18n::current() != "en" {
+    if time_24h {
         return format!("{h:02}:{m:02}");
     }
     let h12 = if h % 12 == 0 { 12 } else { h % 12 };
-    let part = match h {
-        5..=11 => "in the morning",
-        12..=17 => "in the afternoon",
-        18..=21 => "in the evening",
-        _ => "at night",
-    };
-    format!("{h12}:{m:02} {}", crate::i18n::tr(part))
+    let marker = crate::i18n::tr(if h < 12 { "AM" } else { "PM" });
+    match crate::i18n::current() {
+        "ja" | "zh" | "zh-TW" => format!("{marker}{h12}:{m:02}"),
+        "ko" => format!("{marker} {h12}:{m:02}"),
+        _ => format!("{h12}:{m:02} {marker}"),
+    }
 }
 
 #[cfg(windows)]

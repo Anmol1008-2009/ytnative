@@ -5,3 +5,5 @@
 - Fixed: without an account, History lists the videos played on this TV, newest first, with how far each was watched (the last 300; not with Watch history off). Thanks @Sath8896 for the report (#69)
 - Fixed: playlists pinned to the sidebar stay with the account they were pinned under; switching accounts no longer shows another account's playlists, which could not be opened. Channels, Watch later and Liked videos stay for every account. Thanks @pspzockerscene for the report (#71)
 - Fixed: the subtitle menu's Translate list has every language again (YouTube's TV client lists only a few; the full list is fetched alongside it). Thanks @donreoton for the report (#72)
+- Changed: with the 24-hour clock off, the time shows as "8:29 PM" (in each language's own way) instead of "8:29 in the evening", and the setting now works in every language, not only English. Thanks @Sath8896 for the suggestion (#70)
+- Fixed: large numbers (view and subscriber counts) are grouped the way each language writes them; many languages had English commas

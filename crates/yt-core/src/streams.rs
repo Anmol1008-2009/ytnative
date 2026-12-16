@@ -111,6 +111,10 @@ pub fn set_fast_start(on: bool) {
     FAST_START.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub fn fast_start() -> bool {
+    FAST_START.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The next [`resolve`] asks the TV client first (once).
 pub fn prefer_tv_client_once() {
     TV_FIRST_ONCE.store(true, std::sync::atomic::Ordering::Relaxed);

@@ -307,8 +307,16 @@ struct Handoff {
 /// it still reports playing (#56).
 #[cfg(not(windows))]
 fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs, prefer: bool, for_speed: bool, acb: bool) -> bool {
+    let Some(why) = feed_reason(resolved, prefs, prefer, for_speed, acb) else { return false };
+    crate::log(&format!("player: engine B because of: {why}"));
+    true
+}
+
+/// Why engine B takes this video (None: engine A plays it).
+#[cfg(not(windows))]
+fn feed_reason(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs, prefer: bool, for_speed: bool, acb: bool) -> Option<&'static str> {
     if !crate::feed::FeedPlayer::available() {
-        return false;
+        return None;
     }
     let delay = !for_speed && crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0;
     // Why engine B takes it, for the log: a problem report then shows which rule did (#62).
@@ -321,10 +329,9 @@ fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs,
         // for a speed engine B refused: the speed wins.
         Some(_) if delay => "audio delay",
         Some(c) if prefer && (c.video_codec != crate::feed::VideoCodec::H264 || c.video["height"].as_u64().unwrap_or(0) > 1080) => "engine setting",
-        _ => return false,
+        _ => return None,
     };
-    crate::log(&format!("player: engine B because of: {why}"));
-    true
+    Some(why)
 }
 
 /// webOS TV Lite, the webOS LG licenses to other brands (JVC and others): `webos_name` in nyx's
@@ -786,6 +793,34 @@ fn run(
             }
             r => r?,
         }
+    };
+    // Fast video start on engine A: it cannot move on to other URLs when the ring's are refused
+    // (about half a minute in), only start the video again. So a video it will play is asked
+    // from the TV client before it starts; the ring's answer stays if the TV client has none.
+    let for_feed = !(prefs.audio_only && !resolved.is_live && resolved.audio_mpd(&prefs).is_some())
+        && feed.as_ref().is_some_and(|(fp, prefer, for_speed, _)| feed_reason(&resolved, fp, *prefer, *for_speed, window_id.is_none()).is_some());
+    let resolved = if !for_feed
+        && !resolved.is_live
+        && yt_core::streams::fast_start()
+        && !yt_core::streams::from_tv_client(&resolved)
+        && start_ms.unwrap_or(0) <= RING_RESUME_LIMIT_MS
+    {
+        if !live() {
+            return Ok(false);
+        }
+        let again = session.lock().unwrap().as_mut().map(|s| s.resolve_tv(video_id));
+        match again {
+            Some(Ok(r)) => {
+                crate::log(&format!("player: {video_id}: for the system player, from the TV client (its URLs are not cut off)"));
+                r
+            }
+            _ => {
+                crate::log(&format!("player: {video_id}: for the system player, the TV client gave nothing; playing the {:?} client's", resolved.client));
+                resolved
+            }
+        }
+    } else {
+        resolved
     };
     {
         // Checked under the status lock: a start or stop bumps the number before it resets the

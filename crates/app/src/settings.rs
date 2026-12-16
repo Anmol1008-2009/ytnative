@@ -391,7 +391,9 @@ pub struct Settings {
     pub show_whats_new: bool,
     /// Videos start on the faster clients, and move on to the TV client's URLs (prepared in the
     /// background) when YouTube cuts those off; off: the TV client first (slower start).
-    /// Off by default while it is tried out (`yt_core::streams::set_fast_start`).
+    /// On by default (`yt_core::streams::set_fast_start`); saved under a new name, so the "off"
+    /// of the builds that tried it out is not kept.
+    #[serde(rename = "fast_video_start")]
     pub fast_start: bool,
     /// The version the app last started as: a newer one at the start shows what's new.
     pub last_seen_version: String,
@@ -644,7 +646,7 @@ impl Default for Settings {
             ask_sign_in: true,
             ask_who_at_start: false,
             show_whats_new: true,
-            fast_start: false,
+            fast_start: true,
             last_seen_version: String::new(),
             controls_time: ControlsTime::Remaining,
             ok_action: OkAction::Controls,

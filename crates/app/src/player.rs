@@ -782,7 +782,14 @@ fn run(
         }
         // Fast video start: the ring's URLs are refused past about the first half minute, so a
         // resume beyond it would only wait for the TV client's after them.
-        if start_ms.unwrap_or(0) > RING_RESUME_LIMIT_MS {
+        // The same for a video engine A will play: it cannot move on to other URLs, so the ring's
+        // would only cost it a second request (below) or a restart.
+        let system_player = prefs.audio_only
+            || feed.as_ref().map_or(true, |(_, prefer, for_speed, _)| {
+                let delay = crate::settings::AUDIO_DELAY_MS.load(std::sync::atomic::Ordering::Relaxed) != 0;
+                *for_speed || !crate::feed::FeedPlayer::available() || !(*prefer || window_id.is_none() || delay || tv_lite())
+            });
+        if start_ms.unwrap_or(0) > RING_RESUME_LIMIT_MS || system_player {
             yt_core::streams::prefer_tv_client_once();
         }
         match g.as_mut().unwrap().resolve(video_id) {

@@ -3,7 +3,7 @@
 //!
 //! Flow:
 //! 1. [`LoungeScreen::new`] loads or creates the screen identity (`screen_id` from
-//!    `/api/lounge/pairing/generate_screen_id`, a random `device_id`), persisted in `lounge.json`.
+//!    `/api/lounge/pairing/generate_screen_id`, with its secret, a random `device_id`), persisted in `lounge.json`.
 //! 2. [`LoungeScreen::pairing_code`] returns the 12-digit code to show ("123 456 789 012"). The phone
 //!    enters it under Settings -> "Watch on TV" -> "Link with TV code".
 //! 3. [`LoungeScreen::run`] (on its own thread) binds the browserchannel session (`/api/lounge/bc/bind`,
@@ -57,6 +57,10 @@ fn now_ms() -> u64 {
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Persisted {
     screen_id: String,
+    /// The secret YouTube gives with a new screen id (2026-12: a pairing code is refused with 403
+    /// without it). A screen id saved before that has none and is replaced.
+    #[serde(default)]
+    screen_id_secret: String,
     device_id: String,
     #[serde(default)]
     lounge_token: String,
@@ -121,8 +125,8 @@ impl LoungeScreen {
             p.device_id = uuid::Uuid::new_v4().to_string();
             dirty = true;
         }
-        if p.screen_id.is_empty() {
-            p.screen_id = generate_screen_id(&http)?;
+        if p.screen_id.is_empty() || p.screen_id_secret.is_empty() {
+            (p.screen_id, p.screen_id_secret) = generate_screen_id(&http)?;
             p.lounge_token.clear();
             dirty = true;
         }
@@ -175,13 +179,15 @@ impl LoungeScreen {
     /// Always requests a new pairing code.
     pub fn refresh_pairing_code(&self) -> Result<String> {
         let token = self.lounge_token()?;
-        let (screen_id, device_id) = {
+        let (screen_id, secret, device_id) = {
             let st = self.inner.state.lock().unwrap();
-            (st.p.screen_id.clone(), st.p.device_id.clone())
+            (st.p.screen_id.clone(), st.p.screen_id_secret.clone(), st.p.device_id.clone())
         };
         let body = form(&[
             ("lounge_token", &token),
             ("screen_id", &screen_id),
+            ("screenIdSecret", &secret),
+            ("enforce_screen_id_secret_validation", "true"),
             ("screen_name", &self.inner.name),
             ("access_type", "permanent"),
             ("app", APP),
@@ -420,6 +426,7 @@ impl LoungeScreen {
             ("capabilities", "dsp,mic,dpa".into()),
             ("mdx-version", "3".into()),
             ("loungeIdToken", token.into()),
+            ("screenIdSecret", self.inner.state.lock().unwrap().p.screen_id_secret.clone()),
             ("VER", "8".into()),
             ("v", "2".into()),
             ("CVER", "1".into()),
@@ -518,17 +525,25 @@ impl LoungeScreen {
     }
 }
 
-fn generate_screen_id(http: &reqwest::blocking::Client) -> Result<String> {
-    let resp = http.get(format!("{BASE}/pairing/generate_screen_id")).header("Origin", ORIGIN).send()?;
+/// A new screen id and its secret (`generate_screen_id` with secret generation, as SmartTube asks
+/// since 2026-12-15).
+fn generate_screen_id(http: &reqwest::blocking::Client) -> Result<(String, String)> {
+    let resp = http.get(format!("{BASE}/pairing/generate_screen_id?enable_screen_id_secret_generation=true")).header("Origin", ORIGIN).send()?;
     let code = resp.status().as_u16();
     if code != 200 {
         return Err(HttpStatus(code).into());
     }
-    let id = resp.text()?.trim().to_string();
-    if id.is_empty() || id.len() > 128 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        bail!("unexpected generate_screen_id answer ({} bytes)", id.len());
-    }
-    Ok(id)
+    let text = resp.text()?;
+    parse_screen_id(&text).with_context(|| format!("unexpected generate_screen_id answer ({} bytes)", text.len()))
+}
+
+/// `{"screenId": "...", "screenIdSecret": "..."}`.
+fn parse_screen_id(text: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let id = v["screenId"].as_str()?.trim();
+    let secret = v["screenIdSecret"].as_str()?.trim();
+    let ok = !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    (ok && !secret.is_empty()).then(|| (id.to_string(), secret.to_string()))
 }
 
 /// Written atomically: a power cut during the write must not lose the screen identity, which
@@ -622,6 +637,22 @@ mod tests {
         assert_eq!(parse_pairing_code("{\"code\":\"123456789012\"}").as_deref(), Some("123456789012"));
         assert_eq!(parse_pairing_code("<html>").as_deref(), None);
         assert_eq!(format_code("123456789012"), "123 456 789 012");
+    }
+
+    #[test]
+    fn screen_id_with_secret() {
+        assert_eq!(parse_screen_id(r#"{"screenId":"8114835fc3","screenIdSecret":"CAES+abc="}"#), Some(("8114835fc3".into(), "CAES+abc=".into())));
+        // The old plain answer, or no secret: refused.
+        assert_eq!(parse_screen_id("pe38p3vvo30dqssm372eg67q3d"), None);
+        assert_eq!(parse_screen_id(r#"{"screenId":"8114835fc3"}"#), None);
+        assert_eq!(parse_screen_id(r#"{"screenId":"a b","screenIdSecret":"x"}"#), None);
+    }
+
+    /// A lounge.json written before the secret: loads, with the secret empty (so it is replaced).
+    #[test]
+    fn old_identity_has_no_secret() {
+        let p: Persisted = serde_json::from_str(r#"{"screen_id":"abc","device_id":"d","lounge_token":"t","token_expiration_ms":1}"#).unwrap();
+        assert!(p.screen_id_secret.is_empty());
     }
 
     #[test]

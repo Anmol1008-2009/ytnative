@@ -1,4 +1,0 @@
-- **Fixed (playback): many videos stopped about a minute in with "HTTP 403 Forbidden".** YouTube now cuts off the streams of the app clients the player asks first. After the first such stop the video carries on through the TV client (the player says "Switching to another stream source" meanwhile, not "Slow connection"), and the player asks the TV client first from then on (remembered for 30 days)
-- Fixed: "Link with TV code" gave no code (YouTube now wants a secret with the TV's screen id). The TV gets a new screen id once, so phones linked before have to be linked again
-- Fixed: with "Show the controls when the next video starts" off, the controls still came up for a moment while the next video loaded
-- Fixed: with the controls up, captions sat far above them; they now sit just above the controls' top line

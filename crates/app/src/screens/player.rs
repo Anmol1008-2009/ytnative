@@ -1427,7 +1427,10 @@ impl Screen<YtHost> for PlayerScreen {
         if let (Some(since), false) = (st.buffering_since, no_picture) {
             ui::fill(p, Rect::new(910.0, 490.0, 100.0, 100.0), 50.0, [0.0, 0.0, 0.0, 0.45]);
             ui::spinner(p, cx.views.now_ms, 960.0, 540.0);
-            if cx.views.now_ms.wrapping_sub(since) > 2000 {
+            if st.switching_source {
+                // YouTube refused the stream partway: not the connection's fault.
+                ui::text(p, "Switching to another stream source", 960.0, 610.0, 30, ui::WHITE, ui::ALIGN_CENTER, true);
+            } else if cx.views.now_ms.wrapping_sub(since) > 2000 {
                 ui::text(p, "Slow connection", 960.0, 610.0, 30, ui::WHITE, ui::ALIGN_CENTER, true);
             }
         }

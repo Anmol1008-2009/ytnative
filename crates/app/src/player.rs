@@ -152,6 +152,9 @@ pub struct Status {
     /// Engine B: paused while the download catches up (since this app time, ms), the picture
     /// kept on screen.
     pub buffering_since: Option<u32>,
+    /// Engine B: YouTube refused the stream partway and the video is being resolved again
+    /// through another client (shown instead of "Slow connection").
+    pub switching_source: bool,
     /// The video plays as sound alone (`audio_only.rs`): the screen stays black. Filled in by the
     /// host, like `quality_pick`.
     pub audio_only: bool,
@@ -478,11 +481,14 @@ impl Player {
             let prefs = self.feed_prefs.clone().unwrap_or_else(|| crate::feed::Prefs::new(2160, crate::feed::VideoCodec::Vp9));
             self.feed.status = self.status.clone();
             let wid = self.window.as_ref().map(|w| w.to_string_lossy().into_owned());
-            let (sess, vid) = (h.session.clone(), h.video_id.clone());
+            let (sess, vid, status) = (h.session.clone(), h.video_id.clone(), self.status.clone());
             let refresh = crate::feed::source::refresher(move || {
                 crate::log(&format!("player: {vid}: stream URL refused; resolving again with a fresh session, TV client first"));
                 yt_core::streams::prefer_tv_client();
+                status.lock().unwrap().switching_source = true;
+                plx_machine::present::wake_from_worker();
                 let fresh = yt_core::session::Session::new().and_then(|mut s| s.resolve(&vid).map(|r| (s, r)));
+                status.lock().unwrap().switching_source = false;
                 match fresh {
                     Ok((s, r)) => {
                         *sess.lock().unwrap() = Some(s);

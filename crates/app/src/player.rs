@@ -770,6 +770,11 @@ fn run(
         if g.is_none() {
             *g = Some(yt_core::session::Session::new()?);
         }
+        // Fast video start: the ring's URLs are refused past about the first half minute, so a
+        // resume beyond it would only wait for the TV client's after them.
+        if start_ms.unwrap_or(0) > RING_RESUME_LIMIT_MS {
+            yt_core::streams::prefer_tv_client_once();
+        }
         match g.as_mut().unwrap().resolve(video_id) {
             // Signed out, the visitor kept between starts (#69) can be answered with a bot check
             // on every video after a while (#70): once, a new visitor is tried.
@@ -1418,6 +1423,10 @@ mod publish_tests {
         assert_eq!(slot.lock().unwrap().take(), Some(3));
     }
 }
+
+/// A resume past this asks the TV client first: YouTube refuses the ring's URLs from about here
+/// (2026-12-16: about 30 s into the audio).
+const RING_RESUME_LIMIT_MS: u64 = 20_000;
 
 /// The TV client's URLs prepared beside the ring's ([`prepare_tv_reserve`]).
 enum Reserve {

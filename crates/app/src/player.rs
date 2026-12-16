@@ -386,7 +386,8 @@ impl Player {
         remove_manifests();
         if refused {
             // Reset on the worker: the session lock can be held across a network call.
-            crate::log("player: the last video's stream was refused; starting from a fresh session");
+            crate::log("player: the last video's stream was refused; starting from a fresh session, TV client first");
+            yt_core::streams::prefer_tv_client();
         }
         let my_gen = self.gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
         let gen = self.gen.clone();
@@ -479,7 +480,8 @@ impl Player {
             let wid = self.window.as_ref().map(|w| w.to_string_lossy().into_owned());
             let (sess, vid) = (h.session.clone(), h.video_id.clone());
             let refresh = crate::feed::source::refresher(move || {
-                crate::log(&format!("player: {vid}: stream URL refused; resolving again with a fresh session"));
+                crate::log(&format!("player: {vid}: stream URL refused; resolving again with a fresh session, TV client first"));
+                yt_core::streams::prefer_tv_client();
                 let fresh = yt_core::session::Session::new().and_then(|mut s| s.resolve(&vid).map(|r| (s, r)));
                 match fresh {
                     Ok((s, r)) => {

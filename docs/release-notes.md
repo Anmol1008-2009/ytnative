@@ -1,2 +1,3 @@
 - Fixed: with "Show the controls when the next video starts" off, the controls still came up for a moment while the next video loaded
 - Fixed: with the controls up, captions sat far above them; they now sit just above the controls' top line
+- Fixed: many videos stopped about a minute in with "HTTP 403 Forbidden": YouTube now cuts off the streams of the app clients the player asks first. After the first such stop the video carries on through the TV client, which the player then asks first for the rest of the session

@@ -85,6 +85,16 @@ pub fn last_failure() -> String {
     LAST_FAILURE.lock().unwrap().clone()
 }
 
+/// A stream from the ring was refused in the middle of a video (2026-12-16: visionos and android_vr
+/// URLs answer 403 after about the first minute of many videos, while the TV client's play to the
+/// end). From then on, for the rest of this run, the TV client is asked first.
+static TV_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A resolved stream was refused partway: resolve with the TV client first from now on.
+pub fn prefer_tv_client() {
+    TV_FIRST.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn resolve(api: &Api, video_id: &str, bearer: Option<&str>) -> Result<Resolved> {
     resolve_as(api, video_id, bearer, None)
 }
@@ -98,6 +108,13 @@ pub fn resolve_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Opti
     // Direct URLs, but nothing the TV's DASH player takes (no H.264 + AAC with ranges): kept in
     // case no later client does better (engine B still plays VP9/AV1).
     let mut partial: Option<Resolved> = None;
+    if TV_FIRST.load(std::sync::atomic::Ordering::Relaxed) {
+        match tv_as(api, video_id, bearer, page_id) {
+            Ok(Ok(r)) => return Ok(r),
+            Ok(Err(reason)) => eprintln!("[streams] {video_id}: TV client first: refused: {reason}"),
+            Err(e) => eprintln!("[streams] {video_id}: TV client first: {e:#}"),
+        }
+    }
     for profile in crate::clients::active(api.http).ring_profiles() {
         if let Some(r) = attempt(api, profile, video_id, bearer, page_id, &mut errors, &mut refusals, &mut partial) {
             return Ok(r);

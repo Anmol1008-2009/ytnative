@@ -292,7 +292,17 @@ fn tv_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Option<&str>)
     if r.hls.is_none() && r.dash_live.is_none() && !r.adaptive.iter().any(|f| f["url"].is_string()) {
         bail!("no playable formats after solving the challenges");
     }
-    wait_until_served(api.http, &r)?;
+    // Its translation languages are a short list (17 where the others give 156, #72): the full
+    // list, the same for every video, is asked of the ring once while the URLs are waited for.
+    let wanted = r.translations.len() < FULL_TRANSLATIONS && r.captions.iter().any(|c| c.translatable);
+    let (served, full) = std::thread::scope(|sc| {
+        let full = wanted.then(|| sc.spawn(|| full_translations(api, video_id)));
+        (wait_until_served(api.http, &r), full.and_then(|h| h.join().ok()).flatten())
+    });
+    served?;
+    if let Some(full) = full.filter(|f| f.len() > r.translations.len()) {
+        r.translations = full;
+    }
     // This client's videoDetails has no title or author: the watch page has them.
     if r.title.is_empty() {
         let headers: Vec<(&str, &str)> = page_id.map(|p| ("X-Goog-PageId", p)).into_iter().collect();
@@ -309,6 +319,47 @@ fn tv_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Option<&str>)
         }
     }
     Ok(Ok(r))
+}
+
+/// Fewer translation languages than this: a client's short list (SmartTube's threshold).
+const FULL_TRANSLATIONS: usize = 100;
+
+/// The full list of translation languages, kept for the run once a client gave it.
+static TRANSLATIONS: std::sync::Mutex<(Vec<(String, String)>, u8)> = std::sync::Mutex::new((Vec::new(), 0));
+
+/// The full translation list ([`TRANSLATIONS`]): asked of the first ring client the first time
+/// (twice at most a run, as SmartTube), then kept. None when no client gave it.
+fn full_translations(api: &Api, video_id: &str) -> Option<Vec<(String, String)>> {
+    {
+        let mut kept = TRANSLATIONS.lock().unwrap();
+        if !kept.0.is_empty() {
+            return Some(kept.0.clone());
+        }
+        if kept.1 >= 2 {
+            return None;
+        }
+        kept.1 += 1;
+    }
+    let profile = crate::clients::active(api.http).ring_profiles().next()?;
+    let pr = api.player_as(Client::Profile(profile), video_id, None, None, None).ok()?;
+    let list = translation_languages(&pr);
+    if list.len() < FULL_TRANSLATIONS {
+        return None;
+    }
+    TRANSLATIONS.lock().unwrap().0 = list.clone();
+    Some(list)
+}
+
+/// A player response's translation languages (code, name).
+fn translation_languages(pr: &Value) -> Vec<(String, String)> {
+    pr["captions"]["playerCaptionsTracklistRenderer"]["translationLanguages"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|l| Some((l["languageCode"].as_str()?.to_string(), text(&l["languageName"]).unwrap_or_default())))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// A refusal for the video's age ("Sign in to confirm your age", "This video may be inappropriate
@@ -404,14 +455,7 @@ fn build(client: Client, video_id: &str, pr: Value) -> Resolved {
                 .collect()
         })
         .unwrap_or_default();
-    let translations = caps["translationLanguages"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|l| Some((l["languageCode"].as_str()?.to_string(), text(&l["languageName"]).unwrap_or_default())))
-                .collect()
-        })
-        .unwrap_or_default();
+    let translations = translation_languages(&pr);
     Resolved {
         client,
         video_id: video_id.to_string(),
@@ -634,6 +678,18 @@ mod resolved_tests {
     use super::{build, probe_url};
     use crate::innertube::Client;
     use serde_json::json;
+
+    #[test]
+    fn translation_languages_are_read_with_their_names() {
+        let pr = json!({"captions": {"playerCaptionsTracklistRenderer": {"translationLanguages": [
+            {"languageCode": "uk", "languageName": {"simpleText": "Ukrainian"}},
+            {"languageCode": "hu", "languageName": {"runs": [{"text": "Hungarian"}]}},
+            {"languageName": {"simpleText": "no code"}}
+        ]}}});
+        let got = super::translation_languages(&pr);
+        assert_eq!(got, vec![("uk".to_string(), "Ukrainian".to_string()), ("hu".to_string(), "Hungarian".to_string())]);
+        assert!(super::translation_languages(&json!({})).is_empty());
+    }
 
     #[test]
     fn vertical_video_qualities_are_rungs() {

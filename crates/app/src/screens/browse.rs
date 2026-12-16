@@ -221,7 +221,8 @@ fn nav_items(cx: &Cx<'_, YtHost>) -> Vec<NavItem> {
     // A YouTube Kids profile: no pinned pages or channel groups (they load as signed out, not
     // through YouTube Kids).
     if !cx.views.store.kids {
-        v.extend(s.pinned.iter().map(|(t, id, p)| NavItem::Pinned(t.clone(), id.clone(), p.clone())));
+        let account = cx.views.store.account_id();
+        v.extend(s.pinned.iter().filter(|p| s.pin_shown_for(&p.1, &account)).map(|(t, id, p)| NavItem::Pinned(t.clone(), id.clone(), p.clone())));
         v.extend(cx.views.store.groups.iter().map(|(id, t)| NavItem::Group(id.clone(), t.clone())));
     }
     v.push(NavItem::Settings);

@@ -446,6 +446,14 @@ impl Store {
         self.signed_in && !self.kids
     }
 
+    /// The id of the account in use ("" signed out).
+    pub fn account_id(&self) -> String {
+        if !self.signed_in {
+            return String::new();
+        }
+        self.accounts.iter().find(|a| a.current).map(|a| a.id.clone()).unwrap_or_default()
+    }
+
     pub fn new(settings: Settings) -> Store {
         Store { settings, next_elem: 1, ..Default::default() }
     }

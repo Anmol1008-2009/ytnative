@@ -988,7 +988,7 @@ impl AppRig {
             LocalOp::Delete(list_id) => {
                 let t = title_of(st, &list_id);
                 st.remove(&list_id);
-                self.store.settings.pinned.retain(|p| p.1 != list_id);
+                self.store.settings.unpin(&list_id);
                 self.save_settings();
                 Some(tr("Playlist \u{201C}{}\u{201D} deleted").replace("{}", &t))
             }
@@ -3453,6 +3453,12 @@ impl Rig<YtHost> for AppRig {
             YtFx::Act(action) => {
                 // Optimistic local state, so the UI reflects the action before YouTube's reads catch up.
                 match &action {
+                    // Playlists pinned before pins were kept per account belong to the one left (#71).
+                    UserAction::SwitchAccount(_) => {
+                        let account = self.store.account_id();
+                        self.store.settings.bind_pins(&account);
+                        self.save_settings();
+                    }
                     UserAction::Subscribe { channel_id, subscribe } => {
                         self.store.subscribed.insert(channel_id.clone(), *subscribe);
                     }

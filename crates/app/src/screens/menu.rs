@@ -568,7 +568,7 @@ impl MenuScreen {
                     }
                     tagged.push(("groups", tr("Add to a new group").to_string(), Act::AddToGroup(None, browse_id.clone(), card.title.clone(), card.item.thumbnail.clone())));
                 }
-                if cx.views.store.settings.pinned.iter().any(|p| &p.1 == browse_id) {
+                if cx.views.store.settings.pinned.iter().any(|p| &p.1 == browse_id && cx.views.store.settings.pin_shown_for(browse_id, &cx.views.store.account_id())) {
                     tagged.push(("pin", tr("Unpin from sidebar").to_string(), Act::Unpin(browse_id.clone())));
                 } else {
                     tagged.push(("pin", tr("Pin to sidebar").to_string(), Act::Pin(card.title.clone(), browse_id.clone(), params.clone())));
@@ -1045,8 +1045,9 @@ impl MenuScreen {
             }
             Act::Pin(t, id, p) => {
                 let (t, id, p) = (t.clone(), id.clone(), p.clone());
+                let account = cx.views.store.account_id();
                 fx.push(Fx::App(YtFx::Toast(tr("Pinned {}").replace("{}", &t))));
-                fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| s.pinned.push((t, id, p))))));
+                fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| s.pin(t, id, p, &account)))));
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
             }
             Act::HomeFeed(t, id, p) => {
@@ -1114,7 +1115,7 @@ impl MenuScreen {
             }
             Act::Unpin(id) => {
                 let id = id.clone();
-                fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| s.pinned.retain(|p| p.1 != id)))));
+                fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| s.unpin(&id)))));
                 fx.push(Fx::App(YtFx::Toast("Unpinned".into())));
                 fx.push(Fx::Nav(NavOp::Dismiss(self.list.entry)));
             }

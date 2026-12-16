@@ -527,6 +527,10 @@ pub struct Settings {
     pub section_names: Vec<(String, String)>,
     /// Channels / playlists pinned to the sidebar: (title, browse id, params).
     pub pinned: Vec<(String, String, Option<String>)>,
+    /// The account each pinned playlist belongs to: (browse id, account id; "" signed out). A
+    /// playlist can be the account's own (private), so the sidebar shows it for that account only
+    /// (#71). Channels and the lists every account has (Watch later, Liked) are not listed.
+    pub pinned_accounts: Vec<(String, String)>,
     pub boot_section: String,
     /// Subscriptions opens on the video selected there last, loading the newer ones above it, as
     /// SmartTube's "Remember position in Subscriptions" (#38).
@@ -717,6 +721,7 @@ impl Default for Settings {
             search_history: true,
             tv_keyboard: true,
             pinned: Vec::new(),
+            pinned_accounts: Vec::new(),
             section_names: Vec::new(),
             original_titles: false,
             // Shorts, My videos and Kids are offered in the sidebar settings, off at first.
@@ -828,6 +833,47 @@ impl Settings {
         let opts = self.home_row_options();
         let i = opts.iter().position(|(_, v)| *v == self.home_row_source).unwrap_or(0) as i32;
         self.home_row_source = opts[((i + dir).rem_euclid(opts.len() as i32)) as usize].1.clone();
+    }
+}
+
+/// A pinned page that belongs to the account it was pinned under: a YouTube playlist other than
+/// the ones every account has.
+pub fn pin_is_per_account(browse_id: &str) -> bool {
+    browse_id.starts_with("VL") && !matches!(browse_id, "VLWL" | "VLLL" | "VLLM")
+}
+
+/// Pinned pages per account (#71).
+impl Settings {
+    /// Pins a page to the sidebar for the account `account` ("" signed out).
+    pub fn pin(&mut self, title: String, browse_id: String, params: Option<String>, account: &str) {
+        if pin_is_per_account(&browse_id) {
+            self.pinned_accounts.retain(|(id, _)| *id != browse_id);
+            self.pinned_accounts.push((browse_id.clone(), account.to_string()));
+        }
+        // Pinned under another account before: it moves to this one.
+        if !self.pinned.iter().any(|p| p.1 == browse_id) {
+            self.pinned.push((title, browse_id, params));
+        }
+    }
+
+    pub fn unpin(&mut self, browse_id: &str) {
+        self.pinned.retain(|p| p.1 != browse_id);
+        self.pinned_accounts.retain(|(id, _)| id != browse_id);
+    }
+
+    /// Whether the pinned page `browse_id` shows for the account `account`. A playlist pinned
+    /// before pins were kept per account shows for every account until the next switch
+    /// ([`Settings::bind_pins`]).
+    pub fn pin_shown_for(&self, browse_id: &str, account: &str) -> bool {
+        !pin_is_per_account(browse_id) || self.pinned_accounts.iter().find(|(id, _)| id == browse_id).is_none_or(|(_, a)| a == account)
+    }
+
+    /// Before switching away from `account`: the playlists pinned without an account (before
+    /// this was kept) are taken as its own.
+    pub fn bind_pins(&mut self, account: &str) {
+        let unbound: Vec<String> =
+            self.pinned.iter().map(|p| p.1.clone()).filter(|id| pin_is_per_account(id) && !self.pinned_accounts.iter().any(|(b, _)| b == id)).collect();
+        self.pinned_accounts.extend(unbound.into_iter().map(|id| (id, account.to_string())));
     }
 }
 
@@ -1087,5 +1133,27 @@ mod tests {
         assert_eq!(Settings::from_json(Some(serde_json::json!({"idle_blank_mins": 5}))).idle_blank_secs, 300);
         assert_eq!(Settings::from_json(Some(serde_json::json!({"idle_blank_mins": 5, "idle_blank_secs": 30}))).idle_blank_secs, 30);
         assert_eq!(Settings::from_json(None).idle_blank_secs, 0);
+    }
+
+    #[test]
+    fn pinned_playlists_belong_to_their_account() {
+        let mut s = Settings::default();
+        s.pinned.push(("Old".into(), "VLPLold".into(), None)); // pinned before accounts were kept
+        s.pin("Mine".into(), "VLPLmine".into(), None, "A");
+        s.pin("Later".into(), "VLWL".into(), None, "A");
+        s.pin("Chan".into(), "UCchan".into(), None, "A");
+        let shown = |s: &Settings, acc: &str| s.pinned.iter().filter(|p| s.pin_shown_for(&p.1, acc)).map(|p| p.1.clone()).collect::<Vec<_>>();
+        assert_eq!(shown(&s, "A"), ["VLPLold", "VLPLmine", "VLWL", "UCchan"]);
+        assert_eq!(shown(&s, "B"), ["VLPLold", "VLWL", "UCchan"]);
+        // Switching away from A: the old pin becomes A's.
+        s.bind_pins("A");
+        assert_eq!(shown(&s, "B"), ["VLWL", "UCchan"]);
+        assert_eq!(shown(&s, "A"), ["VLPLold", "VLPLmine", "VLWL", "UCchan"]);
+        // Pinned again under B: it moves there, once.
+        s.pin("Mine".into(), "VLPLmine".into(), None, "B");
+        assert_eq!(shown(&s, "B"), ["VLPLmine", "VLWL", "UCchan"]);
+        assert_eq!(s.pinned.len(), 4);
+        s.unpin("VLPLmine");
+        assert!(s.pinned_accounts.iter().all(|(id, _)| id != "VLPLmine"));
     }
 }

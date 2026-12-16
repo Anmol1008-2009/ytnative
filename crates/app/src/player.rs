@@ -765,7 +765,17 @@ fn run(
         if g.is_none() {
             *g = Some(yt_core::session::Session::new()?);
         }
-        g.as_mut().unwrap().resolve(video_id)?
+        match g.as_mut().unwrap().resolve(video_id) {
+            // Signed out, the visitor kept between starts (#69) can be answered with a bot check
+            // on every video after a while (#70): once, a new visitor is tried.
+            Err(e) if format!("{e:#}").contains("not a bot") && !g.as_ref().unwrap().signed_in() => {
+                crate::log(&format!("player: {video_id}: bot check for this visitor; trying again as a new one"));
+                yt_core::bootstrap::forget_visitor();
+                *g = Some(yt_core::session::Session::new()?);
+                g.as_mut().unwrap().resolve(video_id)?
+            }
+            r => r?,
+        }
     };
     {
         // Checked under the status lock: a start or stop bumps the number before it resets the

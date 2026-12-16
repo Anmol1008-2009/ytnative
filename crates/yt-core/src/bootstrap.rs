@@ -61,6 +61,12 @@ pub fn fetch_keeping_visitor(http: &reqwest::blocking::Client) -> Result<TvConfi
     Ok(parse(&resp.text()?))
 }
 
+/// Drops the kept visitor: the next [`fetch_keeping_visitor`] starts a new one. For a visitor
+/// YouTube has started to answer with a bot check on every video (#70).
+pub fn forget_visitor() {
+    let _ = std::fs::remove_file(crate::paths::data_file(VISITOR_FILE));
+}
+
 /// The `Cookie` header `saved` updated with a response's `Set-Cookie` lines: each cookie set
 /// replaces its old value, one set empty or already expired is dropped.
 fn merge_cookies(saved: &str, set: &[String]) -> String {

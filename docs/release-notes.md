@@ -1,0 +1,2 @@
+- Fixed: with "Show the controls when the next video starts" off, the controls still came up for a moment while the next video loaded
+- Fixed: with the controls up, captions sat far above them; they now sit just above the controls' top line

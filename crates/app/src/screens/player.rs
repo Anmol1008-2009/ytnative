@@ -1448,13 +1448,20 @@ impl Screen<YtHost> for PlayerScreen {
         // (Not under the YouTube style's suggestions, which come up over the middle of the picture.)
         if cx.views.store.settings.subtitles && !(self.sugg_sel.is_some() && yt_style(cx)) {
             if let Some(cue) = yt_core::captions::cue_at(&ex.cues, st.position_ms) {
-                // Above the title and both button rows (the YouTube style's single row is lower).
-                let lift = match (self.hud, yt_style(cx)) {
-                    (false, _) => 0.0,
-                    (true, true) => 300.0,
-                    (true, false) => 480.0,
+                // With the controls up: just above their top line (the line above the title when
+                // it has the AI tag or the playlist, else the title; the YouTube style's times), or
+                // higher if the subtitle offset already puts them there.
+                let osd_top = match (self.hud, yt_style(cx)) {
+                    (false, _) => None,
+                    (true, true) => Some(784.0),
+                    (true, false) if ex.watch.as_ref().is_some_and(|w| w.how_made.is_some()) || playing_list(cx, &self.video_id).is_some() => Some(604.0),
+                    (true, false) => Some(652.0),
                 };
                 let s = &cx.views.store.settings;
+                let bottom = match osd_top {
+                    Some(top) => (s.subtitle_bottom_offset as f32).max(1080.0 - top + 12.0),
+                    None => s.subtitle_bottom_offset as f32,
+                };
                 SUB_STYLE.with(|c| c.set(match s.subtitle_style.as_str() { "shadow" => 1, "box" => 2, _ => 0 }));
                 let face = match s.subtitle_font.as_str() { "sans" => 1, "serif" => 2, "mono" => 3, "roboto" => 4, _ => 0 };
                 // Bold faces are 1..4, regular ones 5..8; -1 is the app font's regular weight.
@@ -1475,7 +1482,7 @@ impl Screen<YtHost> for PlayerScreen {
                     // On the shrunk video beside the comments.
                     draw_caption_at(p, &cue.text, (s.subtitle_size as f32 * 0.7) as i32, 1080.0 - 882.0 + s.subtitle_bottom_offset as f32 * 0.6, ink, 618.0);
                 } else {
-                    draw_caption(p, &cue.text, s.subtitle_size as i32, s.subtitle_bottom_offset as f32 + lift, ink, s.subtitle_background as f32 / 100.0);
+                    draw_caption(p, &cue.text, s.subtitle_size as i32, bottom, ink, s.subtitle_background as f32 / 100.0);
                 }
             }
         }
@@ -1491,7 +1498,9 @@ impl Screen<YtHost> for PlayerScreen {
         if ui::comments_open() {
             return;
         }
-        if !self.hud && matches!(st.phase, Phase::Playing | Phase::Paused) {
+        // Hidden controls stay hidden while the video loads too (a video that follows another
+        // starts without them unless the setting asks for them); a failure brings them up.
+        if !self.hud && !matches!(st.phase, Phase::Failed(_)) {
             common::toast(p, cx);
             return;
         }

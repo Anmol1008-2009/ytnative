@@ -1514,9 +1514,14 @@ impl Screen<YtHost> for PlayerScreen {
         p.rect(Rect::new(0.0, 536.0, 1920.0, 244.0), 0.0, [0.0, 0.0, 0.0, 0.0], ui::dimmed([0.0, 0.0, 0.0, 0.82]), 0.0);
         ui::fill(p, Rect::new(0.0, 780.0, 1920.0, 300.0), 0.0, [0.0, 0.0, 0.0, 0.82]);
         if !compact {
-            // The playlist being played, on a line of its own above the title.
+            // On a line of its own above the title: YouTube's AI disclosure ("Made with AI") as a
+            // tag, and the playlist being played.
+            let tag_w = match ex.watch.as_ref().and_then(|w| w.how_made.as_ref()) {
+                Some(h) => ui::tag(p, f.measure, &h.header, 96.0, 610.0, 24),
+                None => 0.0,
+            };
             if let Some(q) = playing_list(cx, &self.video_id) {
-                list_eyebrow(p, f.measure, &list_line(q, &self.video_id), 96.0, 608.0, 1728.0, 28);
+                list_eyebrow(p, f.measure, &list_line(q, &self.video_id), 96.0 + tag_w, 608.0, 1728.0 - tag_w, 28);
             }
             // Title and the line under it: channel, views, age, likes, dislikes, subscribers.
             ui::glide(p, f.measure, &st.title, 96.0, 656.0, 1728.0, 50, ui::WHITE, true, ui::GLIDE_PLAYER_TITLE);
@@ -1529,9 +1534,6 @@ impl Screen<YtHost> for PlayerScreen {
             let views = ex.watch.as_ref().and_then(|w| w.short_view_count_text.clone());
             let age = ex.watch.as_ref().and_then(common::video_age);
             let subs = ex.watch.as_ref().and_then(|w| w.subscriber_count_text.clone());
-            // YouTube's AI disclosure ("Made with AI") as a tag before the line.
-            let how_made = ex.watch.as_ref().and_then(|w| w.how_made.as_ref()).map(|h| h.header.as_str());
-            let tag_w = how_made.map_or(0.0, |t| ui::tag_width(f.measure, t, 26));
             // The width the votes take (icons, counts and their separators).
             let sep_w = ui::text_width(f.measure, crate::i18n::tr(sep), 28, false);
             let votes_w = votes.as_ref().map_or(0.0, |(l, d)| {
@@ -1551,7 +1553,7 @@ impl Screen<YtHost> for PlayerScreen {
                     }
                     w
                 },
-                1728.0 - tag_w,
+                1728.0,
                 views,
                 age,
                 subs,
@@ -1563,11 +1565,7 @@ impl Screen<YtHost> for PlayerScreen {
             }
             // Close above the upper row of buttons, with room left for a focused button's name.
             let my = 728.0;
-            if let Some(t) = how_made {
-                ui::tag(p, f.measure, t, 96.0, my + 2.0, 26);
-            }
-            let bl = 96.0 + tag_w;
-            let mut bx = bl + ui::text_cut(p, f.measure, &byline, bl, my, 1728.0 - votes_w - tag_w, 28, ui::DIM, ui::ALIGN_LEFT, false);
+            let mut bx = 96.0 + ui::text_cut(p, f.measure, &byline, 96.0, my, 1728.0 - votes_w, 28, ui::DIM, ui::ALIGN_LEFT, false);
             if let Some((likes, dislikes)) = votes {
                 bx += ui::text(p, "  \u{2022}  ", bx, my, 28, ui::DIM, ui::ALIGN_LEFT, false);
                 ui::icon::draw(p, ui::icon::Kind::ThumbUp, Rect::new(bx, my + 3.0, 26.0, 26.0), ui::DIM, false);
@@ -1904,9 +1902,7 @@ impl PlayerScreen {
             y += 58.0;
         }
         // Channel, views and age; too long for the room beside the clock: the age goes first,
-        // then the views. YouTube's AI disclosure ("Made with AI") as a tag before them.
-        let how_made = w.and_then(|w| w.how_made.as_ref()).map(|h| h.header.as_str());
-        let tag_w = how_made.map_or(0.0, |t| ui::tag_width(m, t, 24));
+        // then the views.
         let sep = " \u{2022} ";
         let (views, age, _) = fit_byline(
             |v: Option<&str>, a: Option<&str>, _| {
@@ -1917,7 +1913,7 @@ impl PlayerScreen {
                 }
                 ui::text_width(m, &t, 26, false)
             },
-            1300.0 - tag_w,
+            1300.0,
             w.and_then(|w| w.short_view_count_text.clone()),
             w.and_then(common::video_age),
             None,
@@ -1927,13 +1923,15 @@ impl PlayerScreen {
             byline.push_str(sep);
             byline.push_str(x);
         }
-        if let Some(t) = how_made {
-            ui::tag(p, m, t, 96.0, y + 10.0, 24);
-        }
-        ui::text_cut(p, m, &byline, 96.0 + tag_w, y + 8.0, 1300.0 - tag_w, 26, ui::DIM, ui::ALIGN_LEFT, false);
-        // The playlist being played, on a line of its own under that.
+        ui::text_cut(p, m, &byline, 96.0, y + 8.0, 1300.0, 26, ui::DIM, ui::ALIGN_LEFT, false);
+        // On a line of its own under that: YouTube's AI disclosure ("Made with AI") as a tag, and
+        // the playlist being played.
+        let tag_w = match w.and_then(|w| w.how_made.as_ref()) {
+            Some(h) => ui::tag(p, m, &h.header, 96.0, y + 50.0, 24),
+            None => 0.0,
+        };
         if let Some(q) = playing_list(cx, &self.video_id) {
-            list_eyebrow(p, m, &list_line(q, &self.video_id), 96.0, y + 48.0, 1300.0, 26);
+            list_eyebrow(p, m, &list_line(q, &self.video_id), 96.0 + tag_w, y + 48.0, 1300.0 - tag_w, 26);
         }
         if s.show_clock {
             ui::text(p, &common::clock(&cx.views), 1824.0, 64.0, 40, ui::WHITE, ui::ALIGN_RIGHT, true);

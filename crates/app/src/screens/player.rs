@@ -731,8 +731,14 @@ impl PlayerScreen {
             // The video's subtitle languages to pick from, as SmartTube's button opens; a video
             // without subtitles (or not loaded yet) keeps the on / off switch.
             OSD_CC if !st.captions.is_empty() => {
-                self.osd_sel = None;
-                fx.push(Fx::Nav(NavOp::Present(YtArg::SubtitleMenu)));
+                let (choices, _) = super::menu::subtitle_choices(cx);
+                if let [_off, (_, only)] = &choices[..] {
+                    // One language only: the button switches it on and off, no menu.
+                    super::menu::set_subtitles(if cx.views.store.settings.subtitles { None } else { only.clone() }, fx);
+                } else {
+                    self.osd_sel = None;
+                    fx.push(Fx::Nav(NavOp::Present(YtArg::SubtitleMenu)));
+                }
             }
             OSD_CC => fx.push(Fx::App(YtFx::EditSettings(Box::new(|s| s.subtitles = !s.subtitles)))),
             OSD_CHAPTERS => {

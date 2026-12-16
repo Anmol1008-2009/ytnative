@@ -218,7 +218,7 @@ pub(crate) fn subtitle_choices(cx: &Cx<'_, YtHost>) -> (Vec<(String, Option<Stri
 }
 
 /// Shows subtitles in `lang`, or none.
-fn set_subtitles(lang: Option<String>, fx: &mut Effects<'_, YtHost>) {
+pub(crate) fn set_subtitles(lang: Option<String>, fx: &mut Effects<'_, YtHost>) {
     fx.push(Fx::App(YtFx::EditSettings(Box::new(move |s| match lang {
         Some(l) => {
             s.subtitles = true;

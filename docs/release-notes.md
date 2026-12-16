@@ -1,0 +1,1 @@
+- Changed: when a video has subtitles in one language only, the subtitle button switches them on and off without opening the menu

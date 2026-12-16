@@ -427,6 +427,8 @@ impl LoungeScreen {
             ("mdx-version", "3".into()),
             ("loungeIdToken", token.into()),
             ("screenIdSecret", self.inner.state.lock().unwrap().p.screen_id_secret.clone()),
+            // As SmartTube's bind (MediaServiceCore 4799797).
+            ("enforce_screen_id_secret_validation", "true".into()),
             ("VER", "8".into()),
             ("v", "2".into()),
             ("CVER", "1".into()),

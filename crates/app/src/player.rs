@@ -487,7 +487,9 @@ impl Player {
             let reserve: Arc<Mutex<Reserve>> = Arc::new(Mutex::new(Reserve::None));
             let live = h.resolved.hls.is_some() || h.resolved.dash_live.is_some();
             let started = std::time::Instant::now();
-            if !live && !yt_core::streams::from_tv_client(&h.resolved) {
+            let from_tv = yt_core::streams::from_tv_client(&h.resolved);
+            crate::log(&format!("player: {}: from the {:?} client{}", h.video_id, h.resolved.client, if live { " (live)".to_string() } else if from_tv { match yt_core::streams::ring_passed_over() { w if w.is_empty() => "; no reserve needed".to_string(), w => format!("; no reserve needed; the others: {w}") } } else { String::new() }));
+            if !live && !from_tv {
                 prepare_tv_reserve(h.video_id.clone(), h.gen, self.gen.clone(), reserve.clone(), started);
             }
             let (sess, vid, status) = (h.session.clone(), h.video_id.clone(), self.status.clone());

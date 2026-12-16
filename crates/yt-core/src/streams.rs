@@ -85,6 +85,15 @@ pub fn last_failure() -> String {
     LAST_FAILURE.lock().unwrap().clone()
 }
 
+/// Why the faster clients were passed over by the last [`resolve`] that ended on the TV client
+/// after them (empty when they were not asked or one of them played).
+static RING_PASSED_OVER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The details of [`RING_PASSED_OVER`], for the app's log.
+pub fn ring_passed_over() -> String {
+    RING_PASSED_OVER.lock().unwrap().clone()
+}
+
 /// YouTube refuses the ring's streams partway (2026-12-16: visionos and android_vr URLs answer 403
 /// after about the first minute of many videos, while the TV client's play to the end). Videos
 /// start on the ring (fast); the player prepares the TV client's URLs in the background
@@ -134,6 +143,7 @@ pub fn resolve_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Opti
     // Direct URLs, but nothing the TV's DASH player takes (no H.264 + AAC with ranges): kept in
     // case no later client does better (engine B still plays VP9/AV1).
     let mut partial: Option<Resolved> = None;
+    RING_PASSED_OVER.lock().unwrap().clear();
     if TV_FIRST_ONCE.swap(false, std::sync::atomic::Ordering::Relaxed) || !FAST_START.load(std::sync::atomic::Ordering::Relaxed) {
         match tv_as(api, video_id, bearer, page_id) {
             Ok(Ok(r)) => return Ok(r),
@@ -163,6 +173,7 @@ pub fn resolve_as(api: &Api, video_id: &str, bearer: Option<&str>, page_id: Opti
     if let Some(r) = partial {
         return Ok(r);
     }
+    *RING_PASSED_OVER.lock().unwrap() = errors.join("; ");
     // Signed in: the TV client takes the token, so it plays what the anonymous ring may not
     // (private videos, members only), once the URLs' challenges are solved.
     let mut signed = "not tried (signed out)".to_string();

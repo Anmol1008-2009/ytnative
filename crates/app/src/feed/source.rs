@@ -676,6 +676,19 @@ pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<So
             }
         };
         failures = 0;
+        if body.is_empty() {
+            // Past the end of a stream that has ended, YouTube answers "200 OK" with nothing
+            // (2026-12-17): the same as "not published yet", not a segment to step over.
+            let since = *idle_since.get_or_insert_with(std::time::Instant::now);
+            if seq > head && (recording || since.elapsed() > Duration::from_secs(60)) {
+                crate::log(&format!("feed: live itag {itag}: only empty answers for 60 s, treating as ended"));
+                lane.finish(gen);
+                ended = true;
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(1000));
+            continue;
+        }
         // Each segment is a whole file: fMP4 for H.264/AV1/AAC, WebM for VP9/Opus (the TV
         // client offers those for live too).
         let mut d = Container::sniff(&body).unwrap_or(container).demuxer();

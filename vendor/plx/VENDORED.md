@@ -15,6 +15,8 @@
   0-9 to Inter's proportional digits instead of the frozen tabular ones (`zero.tf` ...), so a "1" in
   a view count or date no longer stands in a wide gap. The player's running times keep fixed digit
   slots through `ui::text_tabular`.
+  Also added: the combining stroke overlays U+0335 and U+0336 (struck-through text in titles), drawn
+  over the letter before them (`tools/add-strike-marks.py`).
 
 ### Windows desktop simulator (all `cfg(windows)`-gated; the TV build compiles exactly what it did)
 The ytnative simulator (`cargo xtask sim`, `crates/app/src/sim/`) builds these crates for

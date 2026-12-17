@@ -7,3 +7,4 @@
 - Fixed: the subtitle menu's Translate list has every language again (YouTube's TV client lists only a few; the full list is fetched alongside it). Thanks @donreoton for the report (#72)
 - Changed: with the 24-hour clock off, the time shows as "8:29 PM" (in each language's own way) instead of "8:29 in the evening", and the setting now works in every language, not only English. Thanks @Sath8896 for the suggestion (#70)
 - Fixed: large numbers (view and subscriber counts) are grouped the way each language writes them; many languages had English commas
+- Fixed: a title with struck-through text ("A̶m̶a̶z̶i̶n̶g̶") shows the line through its letters instead of a box after each one

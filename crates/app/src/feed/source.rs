@@ -557,14 +557,15 @@ pub fn live_head(http: &reqwest::blocking::Client, url: &str, ua: &str) -> anyho
     }
 }
 
-/// Live fetcher for one direct-URL format: every `&sq=N` segment is a complete fMP4 file
-/// (`ftyp moov emsg moof mdat`) on one continuous stream timeline, so each gets its own demuxer.
+/// Live fetcher for one direct-URL format: every `&sq=N` segment is a complete file (fMP4
+/// `ftyp moov emsg moof mdat`, or WebM for VP9/Opus) on one continuous stream timeline, so each
+/// gets its own demuxer.
 /// A generation's target maps to a sequence number through the head (`x-head-seqnum` /
 /// `x-head-time-millis`); the whole DVR window back to sequence 0 is addressable. `edge` gets the
 /// head's stream time for the HUD. `recording`: the stream has ended (an unprocessed recording),
 /// so the segment after the head is the end, not one still to come.
 pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<SourceCtl>, kind: Kind, edge: Arc<AtomicI64>, recording: bool) {
-    use yt_core::demux::mp4::Mp4Demuxer;
+    let container = Container::from_mime(fmt["mimeType"].as_str().unwrap_or(""));
     let http = match reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build() {
         Ok(h) => h,
         Err(e) => return lane.fail(format!("http: {e}")),
@@ -675,7 +676,9 @@ pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<So
             }
         };
         failures = 0;
-        let mut d = Mp4Demuxer::new();
+        // Each segment is a whole file: fMP4 for H.264/AV1/AAC, WebM for VP9/Opus (the TV
+        // client offers those for live too).
+        let mut d = Container::sniff(&body).unwrap_or(container).demuxer();
         if let Err(e) = d.push(&body) {
             crate::log(&format!("feed: live itag {itag} sq {seq}: {e:#}"));
             seq += 1;
@@ -683,6 +686,7 @@ pub fn run_live(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<So
         }
         if framer.is_none() {
             let Some(info) = d.tracks().first().cloned() else {
+                crate::log(&format!("feed: live itag {itag} sq {seq}: no track in the segment ({} bytes)", body.len()));
                 seq += 1;
                 continue;
             };

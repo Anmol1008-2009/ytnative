@@ -807,10 +807,11 @@ fn run(
     // Fast video start on engine A: it cannot move on to other URLs when the ring's are refused
     // (about half a minute in), only start the video again. So a video it will play is asked
     // from the TV client before it starts; the ring's answer stays if the TV client has none.
+    // A live stream too, on either engine: YouTube refuses the ring's live URLs as well, a few
+    // segments in (2026-12-17), and a live stream has no TV-client wait to save.
     let for_feed = !(prefs.audio_only && !resolved.is_live && resolved.audio_mpd(&prefs).is_some())
         && feed.as_ref().is_some_and(|(fp, prefer, for_speed, _)| feed_reason(&resolved, fp, *prefer, *for_speed, window_id.is_none()).is_some());
-    let resolved = if !for_feed
-        && !resolved.is_live
+    let resolved = if (resolved.is_live || !for_feed)
         && yt_core::streams::fast_start()
         && !yt_core::streams::from_tv_client(&resolved)
         && start_ms.unwrap_or(0) <= RING_RESUME_LIMIT_MS
@@ -821,11 +822,13 @@ fn run(
         let again = session.lock().unwrap().as_mut().map(|s| s.resolve_tv(video_id));
         match again {
             Some(Ok(r)) => {
-                crate::log(&format!("player: {video_id}: for the system player, from the TV client (its URLs are not cut off)"));
+                let what = if resolved.is_live { "the live stream" } else { "the system player" };
+                crate::log(&format!("player: {video_id}: for {what}, from the TV client (its URLs are not cut off)"));
                 r
             }
             _ => {
-                crate::log(&format!("player: {video_id}: for the system player, the TV client gave nothing; playing the {:?} client's", resolved.client));
+                let what = if resolved.is_live { "the live stream" } else { "the system player" };
+                crate::log(&format!("player: {video_id}: for {what}, the TV client gave nothing; playing the {:?} client's", resolved.client));
                 resolved
             }
         }

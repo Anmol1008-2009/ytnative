@@ -1,1 +1,2 @@
+- **Fixed: live streams stopped after a few seconds, and the automatic restart never got going.** With fast video start, a live stream is now asked from the TV client, whose URLs YouTube doesn't cut off, and live streams in VP9 (WebM) play instead of waiting forever
 - Fixed (webOS TV Lite): another try at playback speeds other than 1x; if the TV still can't, the video goes back to 1x straight away instead of after two long reloads. Thanks @CaptechOmar for the reports (#62)

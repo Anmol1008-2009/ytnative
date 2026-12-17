@@ -53,6 +53,8 @@ fn trick_play_here(live: bool, height: u32) -> bool {
 }
 const TRICK_MIN_HEIGHT: u32 = 2160;
 const TRICK_FIRST_FRAME: Duration = Duration::from_secs(8);
+/// How long Play waits for a late loadCompleted once the pipeline is primed.
+const PLAY_HOLD: Duration = Duration::from_secs(8);
 /// How long playback is timed after a speed change to see whether the TV applied it.
 const RATE_PROBE: Duration = Duration::from_secs(4);
 /// Firmware number for "decoder taken back by policy" (plx-native, webOS 4.10).
@@ -492,6 +494,10 @@ fn session(sh: &Arc<Shared>, plan: &Plan, ctl: &SourceCtl, video: &Lane, audio: 
     let load_wait = Duration::from_secs(10);
     // Trick play: the time by which the first frame must show (else reload without it).
     let mut first_frame_by: Option<Instant> = None;
+    // Trick play: when Play was sent (for the log's first-frame time).
+    let mut trick_play_sent: Option<Instant> = None;
+    // Primed while the pipeline had not reported loadCompleted: since when Play waits.
+    let mut play_held: Option<Instant> = None;
     // A reload asked for by this loop itself (the trick-play fallback), taken as a seek.
     let mut self_seek: Option<u64> = None;
     crate::log(&format!("feed: speed in place {}", if trick_payload.is_some() { "possible" } else { "not possible" }));
@@ -652,6 +658,7 @@ fn session(sh: &Arc<Shared>, plan: &Plan, ctl: &SourceCtl, video: &Lane, audio: 
             play_at = None;
             seeking = Some(t);
             seek_started = Instant::now();
+            play_held = None;
             prime_since = Instant::now();
             pres_seen = (PRES_NONE, Instant::now());
             if rebuffering.take().is_some() {
@@ -729,6 +736,9 @@ fn session(sh: &Arc<Shared>, plan: &Plan, ctl: &SourceCtl, video: &Lane, audio: 
             }
         }
         if pres != PRES_NONE {
+            if let Some(t) = trick_play_sent.take() {
+                crate::log(&format!("feed: trick play: first frame {} ms after Play", t.elapsed().as_millis()));
+            }
             first_frame_by = None;
         } else if trick && !user_paused && seeking.is_none() && first_frame_by.is_some_and(|t| Instant::now() > t) {
             // No picture with trick play: load this video the ordinary way from here on.
@@ -937,8 +947,21 @@ fn session(sh: &Arc<Shared>, plan: &Plan, ctl: &SourceCtl, video: &Lane, audio: 
             pipeline_full: vf.full,
             waited: prime_since.elapsed(),
         };
-        if priming && seeking.is_none() && primed(prime) {
+        // A trick-play pipeline that has not reported loadCompleted yet (webOS TV Lite: it comes
+        // only once data flows, #62) seems to ignore Play: Play waits for it, a while at most.
+        let loaded = pipe.ev.load_completed.load(Relaxed) || sys::is_load_completed();
+        let hold = trick && priming && seeking.is_none() && !loaded && primed(prime) && {
+            let since = *play_held.get_or_insert_with(|| {
+                crate::log("feed: primed before loadCompleted; Play waits for it");
+                Instant::now()
+            });
+            since.elapsed() < PLAY_HOLD
+        };
+        if priming && seeking.is_none() && !hold && primed(prime) {
             priming = false;
+            if let Some(since) = play_held.take() {
+                crate::log(&format!("feed: {} after {} ms of waiting", if loaded { "loadCompleted" } else { "no loadCompleted" }, since.elapsed().as_millis()));
+            }
             crate::log(&format!("feed: primed v={} ms a={} ms", vbuf / 1_000_000, abuf / 1_000_000));
             if !user_paused {
                 if sys::play() {
@@ -949,6 +972,7 @@ fn session(sh: &Arc<Shared>, plan: &Plan, ctl: &SourceCtl, video: &Lane, audio: 
                 play_at = Some(Instant::now());
                 if trick {
                     first_frame_by = Some(Instant::now() + TRICK_FIRST_FRAME);
+                    trick_play_sent = Some(Instant::now());
                 }
             }
         }

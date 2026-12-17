@@ -1,0 +1,1 @@
+- Fixed (webOS TV Lite): another try at playback speeds other than 1x; if the TV still can't, the video goes back to 1x straight away instead of after two long reloads. Thanks @CaptechOmar for the reports (#62)

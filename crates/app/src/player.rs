@@ -302,8 +302,8 @@ struct Handoff {
 
 /// Engine B takes live streams (LG's HLS player stalls on YouTube's split-audio live playlists)
 /// and, when preferred, videos whose best format is above 1080p or not H.264. On webOS 4 (`acb`)
-/// it takes everything it can play: engine A has no video plane there. On webOS TV Lite (other
-/// brands' sets) too: the system player there stops loading the video after a few seconds while
+/// it takes everything it can play: engine A has no video plane there. On webOS TV Lite (LG's
+/// budget sets, other brands') too: the system player there stops loading the video after a few seconds while
 /// it still reports playing (#56).
 #[cfg(not(windows))]
 fn wants_feed(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs, prefer: bool, for_speed: bool, acb: bool) -> bool {
@@ -337,7 +337,7 @@ fn feed_reason(resolved: &yt_core::streams::Resolved, prefs: &crate::feed::Prefs
     Some(why)
 }
 
-/// webOS TV Lite, the webOS LG licenses to other brands (JVC and others): `webos_name` in nyx's
+/// webOS TV Lite, on LG's budget sets (#62) and other brands' (JVC and others): `webos_name` in nyx's
 /// os_info is "webOS TV Lite" there and "webOS TV" on LG's own sets.
 #[cfg(not(windows))]
 pub(crate) fn tv_lite() -> bool {

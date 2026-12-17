@@ -1526,6 +1526,10 @@ impl AppRig {
         let acb = crate::vplane::feed();
         #[cfg(windows)]
         let acb = false;
+        // webOS TV Lite: engine B plays every video there (#56), so a restart "on the system
+        // player" would only load engine B again and fail the same way (#62).
+        #[cfg(not(windows))]
+        let acb = acb || crate::player::tv_lite();
         if self.player_view.rate_refused && self.system_restart.is_none() {
             self.player.status.lock().unwrap().rate_refused = false;
             let v = self.player_view.video_id.clone();

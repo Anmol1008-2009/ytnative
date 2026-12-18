@@ -1,3 +1,5 @@
+// ytnative: a pure white texel is text and takes u_tcol; any other colour (a colour emoji, see
+// color_emoji.rs) is drawn as it is. Either way u_tcol.a fades it.
 // The INK variant of the text program, a SEPARATE program bound only while an ink clip is set
 // (`text::set_ink_clip`, opened by `ui::widgets::paint_inked`) - so a label a capsule's rounded end
 // crosses is painted in each ink exactly where the capsule is. The plain program (fs_text.frag) pays
@@ -24,7 +26,7 @@ highp float shape_cover(highp vec4 r, highp float rad) {
   highp float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
   return clamp(0.5 - d, 0.0, 1.0);
 }
-void main(){ float a=texture2D(u_tex,v_tuv).a;
+void main(){ vec4 t=texture2D(u_tex,v_tuv); float a=t.a;
   if (u_mp.y != 0.0) { float c = shape_cover(u_ma, u_mp.x); a *= u_mp.y > 0.0 ? c : 1.0 - c; }
   if (u_mp.w != 0.0) { float c = shape_cover(u_mb, u_mp.z); a *= u_mp.w > 0.0 ? c : 1.0 - c; }
-  gl_FragColor=vec4(u_tcol.rgb, u_tcol.a*a); }
+  gl_FragColor=vec4(min(t.r,min(t.g,t.b))>0.99?u_tcol.rgb:t.rgb, u_tcol.a*a); }

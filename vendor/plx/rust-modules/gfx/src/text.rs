@@ -1469,8 +1469,42 @@ fn is_emoji_joiner(cp: u32) -> bool {
     matches!(cp, 0xFE0E | 0xFE0F | 0x200D | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F)
 }
 
-/// [`run_text`] against the emoji face's own cmap.
+/// [`run_text`] against the emoji face's own cmap. ytnative: with the colour pack installed, an
+/// emoji run's sequences the pack has become its markers ([`crate::color_emoji`]); only the rest
+/// goes through the monochrome rewrite.
 fn run_text_live(link: Link, s: &str) -> std::borrow::Cow<'_, str> {
+    if link == Link::Emoji {
+        if let Some(pack) = crate::color_emoji::pack() {
+            let mut out = String::with_capacity(s.len());
+            for c in pack.clusters(s) {
+                match c {
+                    crate::color_emoji::Cluster::Color(e) => out.push(crate::color_emoji::marker(e)),
+                    crate::color_emoji::Cluster::Mono(ch) => out.push_str(&run_text_mono(link, ch.encode_utf8(&mut [0; 4]))),
+                }
+            }
+            return out.into();
+        }
+    }
+    run_text_mono(link, s)
+}
+
+/// The monochrome face's ytnative stand-in for a colour emoji: its 😀, whose advance every emoji
+/// glyph of the face shares, so a colour emoji takes the monochrome one's room.
+fn emoji_stand_in() -> char {
+    COV[Link::Emoji as usize]
+        .get()
+        .and_then(|c| c.as_ref())
+        .and_then(|c| c.astral_rank(0x1F600))
+        .and_then(|r| char::from_u32(0xE000 + r))
+        .unwrap_or('\u{25A1}')
+}
+
+/// The text SDL2_ttf measures and draws for a run: its markers as [`emoji_stand_in`].
+fn ttf_run_text(s: &str) -> std::borrow::Cow<'_, str> {
+    crate::color_emoji::ttf_text(s, emoji_stand_in())
+}
+
+fn run_text_mono(link: Link, s: &str) -> std::borrow::Cow<'_, str> {
     // Reads the table only if `split_runs` already loaded it: an emoji run exists only because
     // `link_covers` asked the emoji face about a codepoint.
     run_text(link, s, |cp| {
@@ -1580,6 +1614,13 @@ fn span_text<'a>(s: &'a str, sp: &Span, b: Option<&crate::rtl::Bidi>) -> std::bo
     let Some(b) = b else {
         return run_text_live(sp.link, sub);
     };
+    // ytnative: an emoji run becomes one character per emoji first (a flag, a ZWJ sequence), and
+    // only those are put in visual order: reversed code point by code point, 🇩🇪 would read 🇪🇩.
+    if sp.link == Link::Emoji {
+        let plain: String = sub.chars().filter(|&c| !is_bidi_control(c as u32)).collect();
+        let t = run_text_live(sp.link, &plain);
+        return std::borrow::Cow::Owned(if sp.rtl { t.chars().rev().collect() } else { t.into_owned() });
+    }
     let visible: String = if sp.rtl {
         let mirrored: String = sub
             .chars()
@@ -1740,6 +1781,8 @@ unsafe fn render_runs(
         }
     };
     let (mut w, mut below, mut rise) = (0i32, TTF_FontHeight(base) - base_asc, 0i32);
+    // ytnative: the colour emoji to paint once the runs are composited.
+    let mut colors: Vec<ColorJob> = Vec::new();
     for sp in &spans {
         if sp.link.shaped() {
             if let Some(face) = shaped_face(sp.link, sz, bold) {
@@ -1765,7 +1808,8 @@ unsafe fn render_runs(
         if text.is_empty() {
             continue;
         }
-        let Ok(c) = CString::new(text.as_bytes()) else {
+        let ttf = ttf_run_text(&text);
+        let Ok(c) = CString::new(ttf.as_bytes()) else {
             free_all(&parts);
             return None;
         };
@@ -1775,6 +1819,11 @@ unsafe fn render_runs(
             return None;
         }
         let asc = TTF_FontAscent(f);
+        if sp.link == Link::Emoji && ttf != text {
+            if let Some(job) = color_job(f, &text, &ttf, w, asc, white) {
+                colors.push(job);
+            }
+        }
         below = below.max((*surf).h - asc);
         parts.push((Part::Sdl(surf), w, asc));
         w += (*surf).w;
@@ -1785,7 +1834,9 @@ unsafe fn render_runs(
         return None;
     }
     let stride = w as usize * 4;
-    let mut out = vec![0u8; stride * h as usize];
+    // ytnative: blank pixels are white (and transparent) like SDL2_ttf's own, so the shaders, which
+    // tint pure white and show any other colour as it is (colour emoji), tint the edges of text.
+    let mut out = [255u8, 255, 255, 0].repeat(w as usize * h as usize);
     for (part, x, asc) in &parts {
         let (x, asc) = (*x, *asc);
         // negative when the run's face rises higher than the composite's top
@@ -1832,7 +1883,70 @@ unsafe fn render_runs(
         }
     }
     free_all(&parts);
+    if let Some(pack) = crate::color_emoji::pack() {
+        for job in &colors {
+            let dy = rise + base_asc - job.asc;
+            for &(e, x0, x1) in &job.emoji {
+                let Some((pic, cell)) = pack.picture(e) else { continue };
+                let (ix, iy, iw, ih) = job.ink;
+                let side = iw.max(ih);
+                let x = job.x + x0 + ix + (iw - side) / 2;
+                let y = dy + iy + (ih - side) / 2;
+                crate::color_emoji::paint(&mut out, stride, h, job.x + x0, job.x + x1, &pic, cell, side, x, y);
+            }
+        }
+    }
     Some((out, w, h, rise))
+}
+
+/// ytnative: the colour emoji of one composited emoji run.
+struct ColorJob {
+    /// the run's x and ascent in the composite
+    x: c_int,
+    asc: c_int,
+    /// (entry, box start, box end) per colour emoji, x within the run
+    emoji: Vec<(u32, c_int, c_int)>,
+    /// the stand-in glyph's ink: (x, y from the run's top, w, h)
+    ink: (c_int, c_int, c_int, c_int),
+}
+
+/// Where a run's colour emoji go: each marker's box, from SDL2_ttf's advance up to it and past it
+/// (`ttf` is `text` with the markers as the stand-in), and the stand-in's ink box, which the
+/// picture fills as the monochrome glyph did.
+unsafe fn color_job(f: *mut TtfFont, text: &str, ttf: &str, x: c_int, asc: c_int, white: SdlColor) -> Option<ColorJob> {
+    let width = |s: &str| -> Option<c_int> {
+        let c = CString::new(s.as_bytes()).ok()?;
+        let (mut w, mut h) = (0, 0);
+        (TTF_SizeUTF8(f, c.as_ptr(), &mut w, &mut h) == 0).then_some(w)
+    };
+    let mut emoji = Vec::new();
+    let mut prefix = String::with_capacity(ttf.len());
+    for (orig, drawn) in text.chars().zip(ttf.chars()) {
+        let x0 = width(&prefix)?;
+        prefix.push(drawn);
+        if let Some(e) = crate::color_emoji::entry_of(orig) {
+            emoji.push((e, x0, width(&prefix)?));
+        }
+    }
+    let c = CString::new(emoji_stand_in().to_string()).ok()?;
+    let s = TTF_RenderUTF8_Blended(f, c.as_ptr(), white);
+    if s.is_null() {
+        return None;
+    }
+    let (sw, sh, pitch, px) = ((*s).w, (*s).h, (*s).pitch as usize, (*s).pixels as *const u8);
+    let (mut x0, mut y0, mut x1, mut y1) = (sw, sh, -1, -1);
+    if !px.is_null() {
+        for yy in 0..sh {
+            for xx in 0..sw {
+                if *px.add(yy as usize * pitch + xx as usize * 4 + 3) > 24 {
+                    (x0, y0, x1, y1) = (x0.min(xx), y0.min(yy), x1.max(xx), y1.max(yy));
+                }
+            }
+        }
+    }
+    SDL_FreeSurface(s);
+    let ink = if x1 < x0 { (0, 0, sw, sh) } else { (x0, y0, x1 - x0 + 1, y1 - y0 + 1) };
+    Some(ColorJob { x, asc, emoji, ink })
 }
 
 /// `TTF_Init`, the first half of every font init ([`init_text`], [`init_fonts_headless`]). SDL_ttf's
@@ -2409,6 +2523,7 @@ fn measure_native_bounds(s: &CStr, sz: c_int, bold: c_int) -> ((f32, f32), bool)
                 if text.is_empty() {
                     continue;
                 }
+                let text = ttf_run_text(&text);
                 let Ok(c) = CString::new(text.as_bytes()) else {
                     complete = false;
                     continue;

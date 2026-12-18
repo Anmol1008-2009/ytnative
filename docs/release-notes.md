@@ -1,1 +1,1 @@
-- Fixed: emoji in titles, descriptions and comments are drawn in colour, as on YouTube and in SmartTube: flags show as flags (before, 🇩🇪 read "D E"), and sequences like 👨‍👩‍👧 as one emoji (Noto Color Emoji; skin tones show the plain emoji)
+- 🎉 **New: colour emoji, contributed by @TheHussein (#73) — a big thank you!** Emoji in titles, descriptions and comments are now drawn in full colour, as on YouTube and in SmartTube: flags show as flags (before, 🇩🇪 read "D E"), and sequences like 👨‍👩‍👧 as one emoji (Noto Color Emoji; skin tones show the plain emoji)

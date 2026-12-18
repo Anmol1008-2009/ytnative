@@ -253,6 +253,14 @@ added (family and full name "PlxSubs" and "Inter", under non-English language ID
 selects them as fallbacks. The recipe is `tools/cut-noto-subs.py`; the manifest
 `fonts/subs/manifest.json` records every input and output hash.
 
+**Noto Color Emoji** — `appfont-emoji-color.bin` (ytnative)
+Copyright 2013-2026 Google LLC. The pictures of `NotoColorEmoji.ttf` from
+https://github.com/googlefonts/noto-emoji (`2D/fonts`, commit `3f09871`).
+Licence: **SIL Open Font License 1.1** (`OFL.txt` in this package).
+*Modified*: each emoji's bitmap taken out of the font, centred on a square, scaled to 48 px and
+stored as WebP in ytnative's own pack format; the skin-tone variants left out. The recipe is
+`tools/cut-noto-color-emoji.py`.
+
 **Noto Emoji** — `appfont-emoji.ttf`
 Copyright 2013-2026 Google LLC, per the font's own name table. Version 3.006, the monochrome Noto
 Emoji, taken from the `@fontsource/noto-emoji` npm package version 5.3.2 (file

@@ -29,6 +29,7 @@ pub mod gfx;
 pub mod gpu_timer; // async EXT_disjoint_timer_query timing; no glFinish on the timing path
 #[cfg(feature = "devtriggers")]
 pub mod hwcnt; // direct userspace Mali r12p0 vinstr reader for the phase profiler
+pub mod color_emoji; // ytnative: colour emoji from appfont-emoji-color.bin (tools/cut-noto-color-emoji.py)
 pub mod img;
 pub mod overdraw; // dev-only DRAW-CLASS ledger + mask — the attribution instrument (docs/backdrop-blur-profiling.md Part 5)
 pub mod svg; // runtime SVG rasterizer FFI (src/svg.c / nanosvg) — vector icon assets

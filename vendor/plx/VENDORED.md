@@ -29,6 +29,12 @@ The ytnative simulator (`cargo xtask sim`, `crates/app/src/sim/`) builds these c
 - `base/src/task/watchdog.rs`: no `pthread_self` (main thread id 0) and `probe_main_thread` returns
   false (no SIGUSR2 freeze probe / crash tracer); `handler_is_ours` is Unix-only.
 - `gfx/src/text.rs`: `app_font_path` builds the path from UTF-8 (no `OsStrExt::from_bytes`).
+- `gfx/src/color_emoji.rs` (new), `gfx/src/text.rs`, `gfx/src/shaders/fs_text*.frag`: colour emoji.
+  An emoji run's sequences in `appfont-emoji-color.bin` (`tools/cut-noto-color-emoji.py`) become
+  marker characters (`run_text_live`, kept whole when a right-to-left line reverses them), measured
+  and drawn by SDL2_ttf as the monochrome 😀 (same advance), then painted over in colour in
+  `render_runs`. The composite's blank pixels are white like SDL2_ttf's; the three text shaders tint
+  pure white texels and draw any other colour as it is.
 - `platform/src/lib.rs`: `storage` (the on-TV storage-helper client: fd passing, openat, statvfs, uid
   checks) is replaced by `platform/src/storage/win_stub.rs` (new file: `state`, `wire` and a no-op
   `diagnostics::activation`, all `webos.rs` needs).

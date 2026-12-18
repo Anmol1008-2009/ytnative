@@ -1,3 +1,5 @@
+// ytnative: a pure white texel is text and takes u_tcol; any other colour (a colour emoji, see
+// color_emoji.rs) is drawn as it is. Either way u_tcol.a fades it.
 // The FADE variant is a SEPARATE program bound only by draw_text_fade (callers: TextView::fade_last
 // - the About card's and person header's MORE dissolve - TextView::edge_fade - a scrolling
 // viewport's clipped edge, `screens::person_bio`'s bio panel - and the Under-posters caption
@@ -21,9 +23,9 @@ uniform vec2 u_tfade;
 uniform vec2 u_tlead;
 uniform vec2 u_vfadeT;
 uniform vec2 u_vfadeB;
-void main(){ float a=texture2D(u_tex,v_tuv).a;
+void main(){ vec4 t=texture2D(u_tex,v_tuv); float a=t.a;
   if (u_tfade.y > u_tfade.x) a *= 1.0 - smoothstep(u_tfade.x, u_tfade.y, v_tuv.x);
   if (u_tlead.y > u_tlead.x) a *= smoothstep(u_tlead.x, u_tlead.y, v_tuv.x);
   if (u_vfadeT.y > u_vfadeT.x) a *= smoothstep(u_vfadeT.x, u_vfadeT.y, v_ly);
   if (u_vfadeB.y > u_vfadeB.x) a *= 1.0 - smoothstep(u_vfadeB.x, u_vfadeB.y, v_ly);
-  gl_FragColor=vec4(u_tcol.rgb, u_tcol.a*a); }
+  gl_FragColor=vec4(min(t.r,min(t.g,t.b))>0.99?u_tcol.rgb:t.rgb, u_tcol.a*a); }

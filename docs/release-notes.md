@@ -1,1 +1,0 @@
-- **Fixed: when a live stream ended, the player stayed stuck on it.** It now ends the video about a minute after the stream's last segment

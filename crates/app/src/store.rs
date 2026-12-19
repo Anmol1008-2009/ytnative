@@ -619,6 +619,11 @@ impl Store {
         Some(t)
     }
 
+    /// The row of feed `k` whose next part is asked for with `token`.
+    pub fn shelf_row_with(&self, k: &FeedKey, token: &str) -> Option<usize> {
+        self.feeds.get(k)?.shelves.iter().position(|r| r.continuation.as_deref() == Some(token))
+    }
+
     /// The row of feed `k` that asked for more with `token`. It was row `row` then, but rows move
     /// while the answer is on its way (Home's "Continue watching" row comes and goes above them,
     /// [`Store::refresh_continue_row`]): the token says which row it is, wherever it stands now.

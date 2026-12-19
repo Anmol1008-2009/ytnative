@@ -629,6 +629,9 @@ pub struct AppRig {
     /// the video already retried once after an error, so a lasting fault ends in the error.
     played: Option<String>,
     error_retried: Option<String>,
+    /// Continuation tokens asked for because the row's last part added nothing, with how many
+    /// such parts in a row came before ([`AppRig::more_shelf`]).
+    empty_shelf_tries: std::collections::HashMap<String, u8>,
     /// The video to start again on the system player (refused speed), for the frame loop.
     pub system_restart: Option<(String, Option<String>)>,
     /// The speed that restart keeps, for that video only.
@@ -753,6 +756,7 @@ impl AppRig {
             resume_late: None,
             played: None,
             error_retried: None,
+            empty_shelf_tries: Default::default(),
             restart_rate: None,
             speed_restarted: None,
             quality_cap: None,
@@ -1318,6 +1322,17 @@ impl AppRig {
         Addr { to, req: RequestId(self.next_req) }
     }
 
+    /// The next part of a row (its continuation), on a worker.
+    fn more_shelf(&mut self, from: MachineId, key: FeedKey, row: usize) {
+        let Some(token) = self.store.begin_shelf(&key, row) else { return };
+        let endpoint = if matches!(key, FeedKey::Related(_)) { "next" } else { "browse" };
+        let epoch = self.feeds_epoch;
+        self.spawn(from, "shelf", move |s| {
+            let result = crate::host::with_session(s, |se| se.shelf_more(endpoint, &token)).map_err(|e| format!("{e:#}"));
+            Work::Shelf { epoch, key, row, token, result }
+        });
+    }
+
     fn spawn(&mut self, from: MachineId, name: &'static str, job: impl FnOnce(&Mutex<Option<yt_core::session::Session>>) -> Work + Send + 'static) {
         let addr = self.next_addr(from);
         self.spawn_at(addr, name, Box::new(job));
@@ -1797,8 +1812,22 @@ impl AppRig {
                 }
                 Work::Shelf { key, row, token, result, .. } => match result {
                     Ok((items, next)) => {
-                        let added = self.store.apply_shelf(&key, row, &token, items, next);
-                        crate::log(&format!("feed {key:?} row {row}: +{} cards", added.len()));
+                        let got = items.len();
+                        let added = self.store.apply_shelf(&key, row, &token, items, next.clone());
+                        crate::log(&format!("feed {key:?} row {row}: +{} cards (of {got})", added.len()));
+                        // A part that added nothing (all of it hidden by the filters, or already
+                        // in the row) is followed by the next one at once, a few times: nothing
+                        // else would ask, and the row would stay as short as it was (2026-12-19:
+                        // Home's first row stuck at two videos).
+                        let tries = self.empty_shelf_tries.remove(&token).unwrap_or(0);
+                        if added.is_empty() && tries < 3 {
+                            if let Some(n) = next.filter(|n| *n != token) {
+                                if let Some(r) = self.store.shelf_row_with(&key, &n) {
+                                    self.empty_shelf_tries.insert(n, tries + 1);
+                                    self.more_shelf(addr.to, key.clone(), r);
+                                }
+                            }
+                        }
                         self.dearrow(addr, &key, added);
                         out.push((addr, YtMsg::Loaded(key)));
                     }
@@ -3146,15 +3175,7 @@ impl Rig<YtHost> for AppRig {
                 let epoch = self.feeds_epoch;
                 self.spawn(from, "feed", move |s| load_page(s, epoch, &key, None));
             }
-            YtFx::MoreShelf { key, row } => {
-                let Some(token) = self.store.begin_shelf(&key, row) else { return };
-                let endpoint = if matches!(key, FeedKey::Related(_)) { "next" } else { "browse" };
-                let epoch = self.feeds_epoch;
-                self.spawn(from, "shelf", move |s| {
-                    let result = crate::host::with_session(s, |se| se.shelf_more(endpoint, &token)).map_err(|e| format!("{e:#}"));
-                    Work::Shelf { epoch, key, row, token, result }
-                });
-            }
+            YtFx::MoreShelf { key, row } => self.more_shelf(from, key, row),
             YtFx::More(key) => {
                 let Some(f) = self.store.feed(&key) else { return };
                 if f.loading {

@@ -897,9 +897,12 @@ impl Store {
     }
 
     pub fn toast(&mut self, msg: impl Into<String>, now_ms: u32) {
-        self.toast = Some((msg.into(), now_ms + 3500));
+        self.toast = Some((msg.into(), now_ms + TOAST_MS));
     }
 }
+
+/// How long a toast stays up.
+pub const TOAST_MS: u32 = 3500;
 
 /// The sleep timer: set once in the player's options, it runs across the next videos and pauses
 /// playback when it lapses; leaving the player for the lists, or setting it to Off, ends it.

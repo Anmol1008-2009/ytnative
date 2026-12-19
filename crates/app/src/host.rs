@@ -576,6 +576,8 @@ pub struct AppRig {
     pub sb_offer: Option<(u64, String, u64)>,
     /// Where the playback was when the offer came (a seek back before it withdraws it).
     sb_offer_at: u64,
+    /// When the offer's toast went up (app time): the offer goes with it.
+    sb_offer_shown: u32,
     /// The video whose highlight was handled.
     highlight_for: String,
     /// The video the paid-promotion notice was shown for.
@@ -738,6 +740,7 @@ impl AppRig {
             sb: Default::default(),
             sb_offer: None,
             sb_offer_at: 0,
+            sb_offer_shown: 0,
             highlight_for: String::new(),
             paid_noticed: String::new(),
             raw_extras: Default::default(),
@@ -1981,6 +1984,10 @@ impl AppRig {
             self.sb_offer = None;
             return;
         }
+        // An offer goes with its toast: OK pauses again then, as the viewer expects (2026-12-19).
+        if now_ms.wrapping_sub(self.sb_offer_shown) as i32 >= crate::store::TOAST_MS as i32 {
+            self.sb_offer = None;
+        }
         if self.player_view.phase != Phase::Playing {
             return;
         }
@@ -2016,6 +2023,7 @@ impl AppRig {
                 SbEffect::Toast(m) => self.store.toast(m, now_ms),
                 SbEffect::Offer { to, label, until } => {
                     self.sb_offer_at = self.player_view.position_ms;
+                    self.sb_offer_shown = now_ms;
                     self.sb_offer = Some((to, label, until));
                 }
             }

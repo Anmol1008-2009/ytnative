@@ -64,8 +64,9 @@ fn best_of(adaptive: &[Value], codec: VideoCodec, r: &Request) -> Option<Value> 
         .filter(|f| video_codec(f) == Some(codec))
         .filter(|f| !r.need_url || f["url"].is_string())
         .filter(|f| r.allow_hdr || !is_hdr(f))
-        // The short side is the rung (a vertical 1080p video is 1080x1920).
-        .filter(|f| crate::mpd::rung(f) <= cap)
+        // Enforce actual height against the cap so portrait Shorts (e.g. 1080x1920) don't
+        // overflow hardware decoders capped at maxHeight (e.g. 1080 on webOS 4.x).
+        .filter(|f| n(f, "height") <= cap && crate::mpd::rung(f) <= cap)
         .max_by_key(|f| (crate::mpd::rung(f), n(f, "fps"), r.allow_hdr && is_hdr(f), n(f, "bitrate")))
         .cloned()
 }

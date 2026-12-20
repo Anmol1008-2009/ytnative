@@ -98,8 +98,11 @@ pub fn fps_rational(fps: f64) -> Option<(i64, i64)> {
 
 /// The declared sink envelope (see the module doc).
 pub fn sink_envelope(video: VideoDecl, width: u32, height: u32, fps: f64) -> Envelope {
-    let fits_fhd = width > 0 && height > 0 && width <= 1920 && height <= 1088;
-    let mut env = if video == VideoDecl::H264 && fits_fhd {
+    let fits_fhd = width > 0
+        && height > 0
+        && width.max(height) <= 1920
+        && width.min(height) <= 1088;
+    let mut env = if fits_fhd {
         Envelope { w: 1920, h: 1080, fps: 60 }
     } else {
         Envelope { w: 3840, h: 2160, fps: 60 }

@@ -212,6 +212,8 @@ impl FeedScreen {
         match &self.key {
             FeedKey::Search { query, .. } => tr("Results for \u{201C}{}\u{201D}").replace("{}", query),
             FeedKey::Browse { id, .. } if id.starts_with("VL") => tr("Playlist").into(),
+            // The Library's "Playlists" (#75: it was titled "Channel").
+            FeedKey::Browse { id, .. } if id == yt_core::session::feeds::PLAYLISTS => tr("Playlists").into(),
             FeedKey::Browse { .. } => tr("Channel").into(),
             FeedKey::Section(s) => tr(s.title()).into(),
             FeedKey::Related(_) => tr("Up next").into(),
@@ -401,7 +403,11 @@ impl Focusable<YtHost> for FeedScreen {
                 elem: plx_ui::screen::ElemKind::Control,
             });
         }
-        out.push(self.grid.group_spec(G, self.src(cx).cards.len()));
+        // While the cards are on their way the grid still counts one: a page entered with nothing
+        // to seat got no focus at all, and nothing seated it when the cards came (#75: Library ›
+        // Playlists the first time). Seated on that stand-in, `reconcile` moves it to the first
+        // card once they are there.
+        out.push(self.grid.group_spec(G, self.src(cx).cards.len().max(1)));
     }
     fn group_of(&self, key: &u32, _cx: &Cx<'_, YtHost>) -> Option<GroupId> {
         Some(if is_button(*key) { G_BTN } else { G })

@@ -58,6 +58,8 @@ pub enum YtArg {
     SectionMenu(String),
     /// A local channel group's menu in the sidebar (hold OK on it): rename, delete (group id).
     GroupMenu(String),
+    /// A pinned channel's or playlist's menu in the sidebar (hold OK on it): unpin (browse id, #78).
+    PinnedMenu(String),
     /// "Share": a YouTube address as a QR code (url, title).
     Share(String, String),
     /// Player options panel.
@@ -139,6 +141,7 @@ impl ScreenArg for YtArg {
             YtArg::SuggestionMenu(_) => 19,
             YtArg::SectionMenu(_) => 36,
             YtArg::GroupMenu(_) => 41,
+            YtArg::PinnedMenu(_) => 46,
             YtArg::Share(..) => 37,
             YtArg::UpdatePrompt => 20,
             YtArg::WhatsNew => 45,
@@ -427,6 +430,7 @@ impl Mounter<YtHost> for Mount {
             YtArg::SuggestionMenu(video_id) => Box::new(screens::menu::MenuScreen::suggestion(entry, video_id, cx)),
             YtArg::SectionMenu(key) => Box::new(screens::menu::MenuScreen::section(entry, key, cx)),
             YtArg::GroupMenu(id) => Box::new(screens::menu::MenuScreen::group(entry, id, cx)),
+            YtArg::PinnedMenu(id) => Box::new(screens::menu::MenuScreen::pinned(entry, id, cx)),
             YtArg::PlayerMenu => Box::new(screens::menu::MenuScreen::player(entry, cx)),
             YtArg::SpeedMenu => Box::new(screens::menu::MenuScreen::speeds(entry, cx)),
             YtArg::SubtitleMenu => Box::new(screens::menu::MenuScreen::subtitles(entry, cx)),
@@ -1448,6 +1452,10 @@ impl AppRig {
         crate::ui::set_accent(&self.store.settings.accent);
         crate::ui::set_card_cols(self.store.settings.card_columns);
         crate::ui::set_black_background(self.store.settings.black_background);
+        {
+            let (s, account) = (&self.store.settings, self.store.account_id());
+            crate::ui::set_pinned(s.pinned.iter().filter(|p| s.pin_shown_for(&p.1, &account)).map(|p| p.1.as_str()));
+        }
         if crate::ui::titles_under() != self.store.settings.titles_under {
             crate::ui::set_titles_under(self.store.settings.titles_under);
         }

@@ -653,6 +653,8 @@ impl Machine<YtHost> for BrowseScreen {
                 match self.nav.index(e, items.len()).map(|i| items[i].clone()) {
                     Some(NavItem::Section(s)) => fx.push(Fx::Nav(NavOp::Present(YtArg::SectionMenu(s.key().to_string())))),
                     Some(NavItem::Group(id, _)) => fx.push(Fx::Nav(NavOp::Present(YtArg::GroupMenu(id)))),
+                    // A pinned channel or playlist: unpin it from here (#78).
+                    Some(NavItem::Pinned(_, id, _)) => fx.push(Fx::Nav(NavOp::Present(YtArg::PinnedMenu(id)))),
                     // Held OK on the account: the menu that adds and removes users.
                     Some(NavItem::Account) => {
                         let arg = if cx.views.store.signed_in { YtArg::Accounts } else { YtArg::SignIn };
@@ -943,7 +945,7 @@ impl Screen<YtHost> for BrowseScreen {
                 match i {
                     NavItem::Section(s) => Row::new(s.name(&cx.views.store.settings)).active(self.is_shown(i)).icon(section_icon(*s)),
                     NavItem::Search => Row::new("Search").icon(K::Search),
-                    NavItem::Pinned(t, ..) => Row::new(t.clone()).active(self.is_shown(i)).icon(K::Star).raw(),
+                    NavItem::Pinned(t, ..) => Row::new(t.clone()).active(self.is_shown(i)).icon(K::Pin).raw(),
                     NavItem::Group(_, t) => Row::new(t.clone()).active(self.is_shown(i)).icon(K::Folder).raw(),
                     NavItem::Queue(n) => Row::new(format!("{} ({n})", crate::i18n::tr("Play next"))).active(self.is_shown(i)).icon(K::ListPlus).raw(),
                     NavItem::Settings => Row::new("Settings").icon(K::Gear),

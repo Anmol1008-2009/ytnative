@@ -426,6 +426,15 @@ impl MenuScreen {
         m
     }
 
+    /// A pinned channel's or playlist's menu in the sidebar: unpin (#78).
+    pub fn pinned(entry: EntryId, id: &str, cx: &Cx<'_, YtHost>) -> Self {
+        let title = cx.views.store.settings.pinned.iter().find(|p| p.1 == id).map_or_else(|| tr("Options").to_string(), |p| p.0.clone());
+        let acts = vec![(tr("Unpin from sidebar").to_string(), Act::Unpin(id.to_string())), (tr("Close").to_string(), Act::Close)];
+        let mut m = Self::make(entry, title, acts);
+        m.state = State(format!("pinned {id}"));
+        m
+    }
+
     pub fn card(entry: EntryId, elem: u32, cx: &Cx<'_, YtHost>) -> Self {
         Self::of_card(entry, cx.views.store.card(elem), cx)
     }

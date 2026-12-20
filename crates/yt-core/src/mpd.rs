@@ -139,7 +139,7 @@ fn build_inner(
         let bw = f["bitrate"].as_u64().unwrap_or(0);
         let seg = format!(
             "<BaseURL>{}</BaseURL><SegmentBase indexRange=\"{index}\"><Initialization range=\"{init}\"/></SegmentBase>",
-            esc(&path_style(url))
+            esc(&path_style(&crate::gvhosts::avoiding_failed(url)))
         );
         if mime.starts_with("video/") && !with_video {
             continue;

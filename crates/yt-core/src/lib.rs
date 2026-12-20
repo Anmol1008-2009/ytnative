@@ -15,6 +15,7 @@ pub mod demux;
 pub mod ext;
 pub mod fsutil;
 pub mod gdrive;
+pub mod gvhosts;
 pub mod innertube;
 pub mod jsc;
 pub mod kids;

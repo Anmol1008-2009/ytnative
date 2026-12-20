@@ -568,7 +568,23 @@ impl SabrStream {
         for (k, v) in &self.cfg.extra_headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let mut resp = req.body(body).send().context("SABR request")?;
+        let mut resp = match req.body(body).send().context("SABR request") {
+            Ok(r) => r,
+            // No answer (SmartTube 2026-12-20): the server's network is skipped for a while and
+            // the request goes to the second host the URL names, as after a redirect.
+            Err(e) if crate::gvhosts::is_unanswered(&e) => {
+                crate::gvhosts::mark_failed(&self.cfg.url);
+                match crate::gvhosts::fallback_url(&self.cfg.url).filter(|f| !crate::gvhosts::is_failed(f)) {
+                    Some(f) => {
+                        eprintln!("[sabr] no answer from the media server, moving to its second host: {e:#}");
+                        self.cfg.url = f;
+                        return Ok(true);
+                    }
+                    None => return Err(e),
+                }
+            }
+            Err(e) => return Err(e),
+        };
         let status = resp.status();
         if !status.is_success() {
             return Err(SabrFailure::Http(status.as_u16()).into());

@@ -283,18 +283,33 @@ fn renew_url(track: &mut RangedTrack, audio_track: Option<&str>, refresh: &Optio
         return false;
     };
     let Some(url) = f["url"].as_str() else { return false };
-    track.url = url.to_string();
+    track.url = yt_core::gvhosts::avoiding_failed(url);
     track.user_agent = r.client.user_agent().to_string();
     crate::log(&format!("feed: itag {}: continuing with a fresh URL", track.itag));
     true
 }
 
-/// Ranged fetcher for one direct-URL format.
-/// The fetchers' HTTP client.
-fn ranged_client() -> reqwest::Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).build()
+/// A track whose server didn't answer moves to the second host its URL names, and the server's
+/// network is skipped for a while (SmartTube 2026-12-20). Twice at most.
+fn move_host(track: &mut yt_core::demux::ranged::RangedTrack, e: &anyhow::Error, moves: &mut u32) -> bool {
+    if !yt_core::gvhosts::is_unanswered(e) {
+        return false;
+    }
+    yt_core::gvhosts::mark_failed(&track.url);
+    let Some(f) = yt_core::gvhosts::fallback_url(&track.url).filter(|f| *moves < 2 && !yt_core::gvhosts::is_failed(f)) else { return false };
+    *moves += 1;
+    track.url = f;
+    crate::log(&format!("feed: itag {}: no answer from the media server, moving to its second host", track.itag));
+    true
 }
 
+/// The fetchers' HTTP client. A server that hasn't connected in 5 s is taken for one that
+/// doesn't answer (others connect in a fraction of a second), and the fetch moves to another host.
+fn ranged_client() -> reqwest::Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(20)).build()
+}
+
+/// Ranged fetcher for one direct-URL format.
 pub fn run_ranged(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<SourceCtl>, kind: Kind, refresh: Option<Refresh>) {
     let http = match ranged_client() {
         Ok(h) => h,
@@ -323,6 +338,7 @@ pub fn run_ranged(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<
     let mut trim = Trim { target: Some(target) };
     let mut failures = 0;
     let mut renewals = 0;
+    let mut moves = 0;
     // Units of `seg` already in the lane: a retry after a broken download skips them.
     let mut skip = 0usize;
     let tag = if kind == Kind::Video { "video" } else { "audio" };
@@ -390,6 +406,9 @@ pub fn run_ranged(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<
                 Err(e) => {
                     skip = skip.max(seen);
                     crate::log(&format!("feed: itag {} segment {seg}: {e:#}", track.itag));
+                    if move_host(&mut track, &e, &mut moves) {
+                        continue;
+                    }
                     if url_refused(&format!("{e:#}")) && renewals < 3 {
                         renewals += 1;
                         if renew_url(&mut track, audio_track, &refresh) {
@@ -425,6 +444,9 @@ pub fn run_ranged(fmt: serde_json::Value, ua: String, lane: Arc<Lane>, ctl: Arc<
             }
             Err(e) => {
                 crate::log(&format!("feed: itag {} segment {seg}: {e:#}", track.itag));
+                if move_host(&mut track, &e, &mut moves) {
+                    continue;
+                }
                 if url_refused(&format!("{e:#}")) && renewals < 3 {
                     renewals += 1;
                     if renew_url(&mut track, audio_track, &refresh) {
@@ -456,7 +478,7 @@ pub fn run_sabr(
         video.fail(e.clone());
         audio.fail(e);
     };
-    let http = match reqwest::blocking::Client::builder().timeout(Duration::from_secs(30)).build() {
+    let http = match reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(5)).timeout(Duration::from_secs(30)).build() {
         Ok(h) => h,
         Err(e) => return fail(format!("http: {e}")),
     };

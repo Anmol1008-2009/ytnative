@@ -205,7 +205,25 @@ impl RangedTrack {
 
     /// `fmt` is one `adaptiveFormats` entry with `url`, `initRange`, `indexRange`.
     pub fn open(http: reqwest::blocking::Client, fmt: &Value, user_agent: &str) -> Result<RangedTrack> {
-        let url = fmt["url"].as_str().context("format has no direct url")?.to_string();
+        let url = crate::gvhosts::avoiding_failed(fmt["url"].as_str().context("format has no direct url")?);
+        match Self::open_at(http.clone(), fmt, user_agent, url.clone()) {
+            // A server that doesn't answer: its network is skipped for a while, and the track
+            // opened on the second host the URL names (SmartTube 2026-12-20).
+            Err(e) if crate::gvhosts::is_unanswered(&e) => {
+                crate::gvhosts::mark_failed(&url);
+                match crate::gvhosts::fallback_url(&url).filter(|f| !crate::gvhosts::is_failed(f)) {
+                    Some(f) => {
+                        eprintln!("[ranged] no answer from the media server, trying its second host: {e:#}");
+                        Self::open_at(http, fmt, user_agent, f)
+                    }
+                    None => Err(e),
+                }
+            }
+            r => r,
+        }
+    }
+
+    fn open_at(http: reqwest::blocking::Client, fmt: &Value, user_agent: &str, url: String) -> Result<RangedTrack> {
         let itag = fmt["itag"].as_i64().unwrap_or(0) as i32;
         let container = Container::from_mime(fmt["mimeType"].as_str().unwrap_or(""));
         let init_end = num(&fmt["initRange"]["end"]).context("format has no initRange")?;

@@ -5,3 +5,4 @@
 - Fixed: a list could stop loading where a whole page was hidden by your filters (a channel's Shorts with Shorts hidden); the app now asks for the following page at once
 - New: the player's Video info button is greyed out when a video has no description and no chapters (it still opens). Thanks @pspzockerscene for the idea (#77)
 - New: hold OK on a pinned playlist or channel in the sidebar to unpin it, and pinned playlists and channels carry a pin on their cards (the sidebar marks them with a pin too, instead of a star). Thanks @pspzockerscene for the idea (#78)
+- Fixed: when YouTube's media server for a video doesn't answer, playback moves to the video's second server within seconds instead of stalling, and skips the broken server for the next 30 minutes (from SmartTube)

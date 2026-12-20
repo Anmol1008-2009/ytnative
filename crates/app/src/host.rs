@@ -634,6 +634,8 @@ pub struct AppRig {
     /// Continuation tokens asked for because the row's last part added nothing, with how many
     /// such parts in a row came before ([`AppRig::more_shelf`]).
     empty_shelf_tries: std::collections::HashMap<String, u8>,
+    /// Lists whose last next pages added nothing, with how many in a row ([`AppRig::more_page`]).
+    empty_page_tries: std::collections::HashMap<FeedKey, u8>,
     /// The video to start again on the system player (refused speed), for the frame loop.
     pub system_restart: Option<(String, Option<String>)>,
     /// The speed that restart keeps, for that video only.
@@ -760,6 +762,7 @@ impl AppRig {
             played: None,
             error_retried: None,
             empty_shelf_tries: Default::default(),
+            empty_page_tries: Default::default(),
             restart_rate: None,
             speed_restarted: None,
             quality_cap: None,
@@ -1325,6 +1328,18 @@ impl AppRig {
         Addr { to, req: RequestId(self.next_req) }
     }
 
+    /// The next page of a list (its continuation), on a worker.
+    fn more_page(&mut self, from: MachineId, key: FeedKey) {
+        let Some(f) = self.store.feed(&key) else { return };
+        if f.loading {
+            return;
+        }
+        let Some(c) = f.continuation.clone() else { return };
+        self.store.mark_loading(&key);
+        let epoch = self.feeds_epoch;
+        self.spawn(from, "more", move |s| load_page(s, epoch, &key, Some(c)));
+    }
+
     /// The next part of a row (its continuation), on a worker.
     fn more_shelf(&mut self, from: MachineId, key: FeedKey, row: usize) {
         let Some(token) = self.store.begin_shelf(&key, row) else { return };
@@ -1806,6 +1821,18 @@ impl AppRig {
                         self.store.apply(&key, page, append);
                         crate::log(&format!("feed {key:?}: {} cards", self.store.cards(&key).len()));
                         let n = self.store.cards(&key).len();
+                        // A next page that added nothing (all of it hidden by the filters, as a
+                        // channel's Shorts when Shorts are hidden) is followed by the next one at
+                        // once, a few times: nothing else would ask (SmartTube 2026-12-20).
+                        if append && n == before {
+                            let tries = self.empty_page_tries.get(&key).copied().unwrap_or(0);
+                            if tries < 3 && self.store.feed(&key).is_some_and(|f| f.continuation.is_some()) {
+                                self.empty_page_tries.insert(key.clone(), tries + 1);
+                                self.more_page(addr.to, key.clone());
+                            }
+                        } else {
+                            self.empty_page_tries.remove(&key);
+                        }
                         self.dearrow(addr, &key, before..n);
                         if key == FeedKey::Section(Section::Subscriptions) {
                             self.restore_subs(addr.to, append);
@@ -3185,14 +3212,8 @@ impl Rig<YtHost> for AppRig {
             }
             YtFx::MoreShelf { key, row } => self.more_shelf(from, key, row),
             YtFx::More(key) => {
-                let Some(f) = self.store.feed(&key) else { return };
-                if f.loading {
-                    return;
-                }
-                let Some(c) = f.continuation.clone() else { return };
-                self.store.mark_loading(&key);
-                let epoch = self.feeds_epoch;
-                self.spawn(from, "more", move |s| load_page(s, epoch, &key, Some(c)));
+                self.empty_page_tries.remove(&key);
+                self.more_page(from, key);
             }
             YtFx::PlayOptions { video_id, from_start, no_history } => {
                 if from_start {

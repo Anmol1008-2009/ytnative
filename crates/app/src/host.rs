@@ -640,6 +640,8 @@ pub struct AppRig {
     empty_shelf_tries: std::collections::HashMap<String, u8>,
     /// Lists whose last next pages added nothing, with how many in a row ([`AppRig::more_page`]).
     empty_page_tries: std::collections::HashMap<FeedKey, u8>,
+    /// The account last in use, for the pins made before pins were kept per account (#71).
+    pins_account: String,
     /// The video to start again on the system player (refused speed), for the frame loop.
     pub system_restart: Option<(String, Option<String>)>,
     /// The speed that restart keeps, for that video only.
@@ -767,6 +769,7 @@ impl AppRig {
             error_retried: None,
             empty_shelf_tries: Default::default(),
             empty_page_tries: Default::default(),
+            pins_account: String::new(),
             restart_rate: None,
             speed_restarted: None,
             quality_cap: None,
@@ -1453,7 +1456,19 @@ impl AppRig {
         crate::ui::set_card_cols(self.store.settings.card_columns);
         crate::ui::set_black_background(self.store.settings.black_background);
         {
-            let (s, account) = (&self.store.settings, self.store.account_id());
+            let account = self.store.account_id();
+            // Another account in use, however it came (a switch, a sign-in, the current one
+            // removed): playlists pinned before pins were kept per account belong to the one
+            // before (#71: a sign-in left them on every account).
+            if !account.is_empty() && account != self.pins_account {
+                if !self.pins_account.is_empty() {
+                    let before = std::mem::take(&mut self.pins_account);
+                    self.store.settings.bind_pins(&before);
+                    self.save_settings();
+                }
+                self.pins_account = account.clone();
+            }
+            let s = &self.store.settings;
             crate::ui::set_pinned(s.pinned.iter().filter(|p| s.pin_shown_for(&p.1, &account)).map(|p| p.1.as_str()));
         }
         if crate::ui::titles_under() != self.store.settings.titles_under {

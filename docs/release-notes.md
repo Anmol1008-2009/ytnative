@@ -6,3 +6,4 @@
 - New: the player's Video info button is greyed out when a video has no description and no chapters (it still opens). Thanks @pspzockerscene for the idea (#77)
 - New: hold OK on a pinned playlist or channel in the sidebar to unpin it, and pinned playlists and channels carry a pin on their cards (the sidebar marks them with a pin too, instead of a star). Thanks @pspzockerscene for the idea (#78)
 - Fixed: when YouTube's media server for a video doesn't answer, playback moves to the video's second server within seconds instead of stalling, and skips the broken server for the next 30 minutes (from SmartTube)
+- Fixed: playlists pinned before pins were kept per account no longer stay on every account after you add or sign in to an account; they belong to the account in use before. Leftovers can now be unpinned from the sidebar (hold OK). Thanks @pspzockerscene for the report (#71)

@@ -3,3 +3,4 @@
 - Fixed: Library › Playlists has its first card selected when it opens, and is titled "Playlists" (it said "Channel"). Thanks @pspzockerscene for the report (#75)
 - Fixed: language and country lists are in alphabetical order: the current choice first, then System (or Original, Automatic), then A to Z, instead of continuing from the current one and wrapping round. Thanks @pspzockerscene for the report (#76)
 - Fixed: a list could stop loading where a whole page was hidden by your filters (a channel's Shorts with Shorts hidden); the app now asks for the following page at once
+- New: the player's Video info button is greyed out when a video has no description and no chapters (it still opens). Thanks @pspzockerscene for the idea (#77)

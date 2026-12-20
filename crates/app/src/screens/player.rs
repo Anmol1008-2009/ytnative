@@ -1758,6 +1758,7 @@ impl Screen<YtHost> for PlayerScreen {
                 let off = (i == OSD_CHAPTERS && !chapters)
                     || (i == OSD_SEARCH && s.child_mode)
                     || (i == OSD_COMMENTS && (s.child_mode || no_comments(cx)))
+                    || (i == OSD_INFO && no_info(cx))
                     || kids_off(cx, i);
                 let on = match i {
                     OSD_CC => s.subtitles,
@@ -2079,12 +2080,15 @@ impl PlayerScreen {
             self.yt_rects.push((OSD_CHANNEL, r));
             x += B + 18.0;
         }
+        let info_off = no_info(cx);
         let mut pill = |me: &mut Self, i: usize, x: f32, text: &str| -> f32 {
             let tw = std::ffi::CString::new(text).map_or(0.0, |c| m.width(&c, 24, true));
             let r = Rect::new(x, cy - B / 2.0, tw + 56.0, B);
             let h = hot(i, r, sel, ptr);
             ui::fill(p, r, r.h / 2.0, if h { YT_FOCUS } else { YT_REST });
-            ui::text(p, text, r.x + r.w / 2.0, cy - 16.0, 24, if h { YT_FOCUS_INK } else { ui::WHITE }, ui::ALIGN_CENTER, true);
+            // Nothing more to read (#77): greyed out, as Comments is without comments.
+            let ink = if h { YT_FOCUS_INK } else if i == OSD_INFO && info_off { [1.0, 1.0, 1.0, 0.3] } else { ui::WHITE };
+            ui::text(p, text, r.x + r.w / 2.0, cy - 16.0, 24, ink, ui::ALIGN_CENTER, true);
             me.yt_rects.push((i, r));
             r.w
         };
@@ -2520,6 +2524,12 @@ fn comment_count<'a>(cx: &'a Cx<'_, YtHost>) -> Option<&'a str> {
 /// Not for a live video with its chat. It still opens the panel, which says so.
 fn no_comments(cx: &Cx<'_, YtHost>) -> bool {
     cx.views.player.extras.watch.is_some() && super::live_chat::available(cx).is_none() && comment_count(cx).is_none()
+}
+
+/// The Video info button is greyed out when the video's page came with neither a description nor
+/// chapters (#77): the page would show only what the player already shows. It still opens.
+fn no_info(cx: &Cx<'_, YtHost>) -> bool {
+    cx.views.player.extras.watch.as_ref().is_some_and(|w| w.description.trim().is_empty() && w.chapters.is_empty())
 }
 
 fn osd_name(i: usize) -> &'static str {

@@ -1,3 +1,4 @@
 - Fixed (webOS 6): Search opened from the player no longer crashes the app; there it uses ytnative's own keys (the TV's keyboard crashed over a video). Thanks @pspzockerscene for the report (#49)
 - Fixed: an age-restricted video refused to a brand account ("sign in to your primary account") is asked for again as the account's primary one. Thanks @pspzockerscene for the report (#74)
 - Fixed: Library › Playlists has its first card selected when it opens, and is titled "Playlists" (it said "Channel"). Thanks @pspzockerscene for the report (#75)
+- Fixed: language and country lists are in alphabetical order: the current choice first, then System (or Original, Automatic), then A to Z, instead of continuing from the current one and wrapping round. Thanks @pspzockerscene for the report (#76)

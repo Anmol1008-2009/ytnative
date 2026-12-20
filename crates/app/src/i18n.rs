@@ -56,7 +56,7 @@ pub fn picker_languages() -> Vec<&'static str> {
 }
 
 /// A name folded for sorting: lower case, Latin letters without their accents.
-fn sort_key(name: &str) -> String {
+pub fn sort_key(name: &str) -> String {
     const FOLD: &[(&str, char)] = &[
         ("àáâãäåāăąǎ", 'a'), ("çćĉċč", 'c'), ("ďđ", 'd'), ("èéêëēĕėęěə", 'e'), ("ĝğġģ", 'g'),
         ("ĥħ", 'h'), ("ìíîïĩīĭįı", 'i'), ("ĵ", 'j'), ("ķ", 'k'), ("ĺļľŀł", 'l'), ("ñńņňŉ", 'n'),

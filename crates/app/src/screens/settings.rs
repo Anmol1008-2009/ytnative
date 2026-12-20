@@ -209,9 +209,21 @@ fn language_name(code: &str) -> String {
 }
 
 /// Language codes offered in language lists (each language once: aliases such as iw / zh-CN are
-/// not offered).
+/// not offered), in alphabetical order of their names (#76).
 fn language_codes() -> Vec<&'static str> {
-    crate::i18n::LANGUAGES.iter().map(|(c, _)| *c).filter(|c| !matches!(*c, "iw" | "tl" | "nb" | "zh-CN" | "zh-TW" | "zh")).collect()
+    let mut l: Vec<&'static str> =
+        crate::i18n::LANGUAGES.iter().map(|(c, _)| *c).filter(|c| !matches!(*c, "iw" | "tl" | "nb" | "zh-CN" | "zh-TW" | "zh")).collect();
+    l.sort_by_cached_key(|c| crate::i18n::sort_key(&language_name(c)));
+    l
+}
+
+/// Content country codes: "Automatic" first, then the countries in alphabetical order of their
+/// names (#76).
+fn country_codes() -> Vec<&'static str> {
+    let mut l: Vec<&'static str> = crate::settings::COUNTRIES.iter().map(|(c, _)| *c).filter(|c| !c.is_empty()).collect();
+    l.sort_by_cached_key(|c| crate::i18n::sort_key(&crate::settings::country_name(c)));
+    l.insert(0, "");
+    l
 }
 
 /// Steps through `list` (strings) from `cur` by `d`, wrapping.
@@ -488,8 +500,7 @@ fn all_items(page: SettingsPage, s: &Settings) -> Vec<Item> {
                     s.ui_language = l[((i + d).rem_euclid(l.len() as i32)) as usize].into();
                 }),
                 Opt("Content country", |s| crate::settings::country_name(&s.content_country), |s, d| {
-                    let l: Vec<&str> = crate::settings::COUNTRIES.iter().map(|(c, _)| *c).collect();
-                    cycle_str(&l, &mut s.content_country, d);
+                    cycle_str(&country_codes(), &mut s.content_country, d);
                 }),
                 Opt("Thumbnail picture", |s| crate::settings::thumbnail_frame_label(&s.thumbnail_frame).into(), |s, d| {
                     cycle_str(crate::settings::THUMBNAIL_FRAMES, &mut s.thumbnail_frame, d)
@@ -819,8 +830,19 @@ impl SettingsScreen {
 
     /// The values option `i` can take and the current one's index.
     fn values(&self, i: usize, cx: &Cx<'_, YtHost>) -> Option<(Vec<String>, usize)> {
-        let Some(Item::Opt(_, get, change)) = self.rows(cx).into_iter().nth(i) else { return None };
-        Some(option_values(&cx.views.store.settings, get, change))
+        let Some(Item::Opt(label, get, change)) = self.rows(cx).into_iter().nth(i) else { return None };
+        let (v, cur) = option_values(&cx.views.store.settings, get, change);
+        let start = match label {
+            "Interface language" => Some(language_name("system")),
+            "Preferred audio language" => Some("Original".to_string()),
+            "Language" => language_codes().first().map(|c| language_name(c)),
+            "Content country" => Some(crate::settings::country_name("")),
+            _ => None,
+        };
+        Some(match start {
+            Some(st) if cur == 0 => (from_list_start(v, &st), 0),
+            _ => (v, cur),
+        })
     }
 
     fn change(&self, i: usize, dir: i32, cx: &Cx<'_, YtHost>, fx: &mut Effects<'_, YtHost>) {
@@ -969,6 +991,16 @@ fn option_values(settings: &Settings, get: Get, change: Change) -> (Vec<String>,
     }
     let cur = v.iter().position(|x| *x == first).unwrap_or(0);
     (v, cur)
+}
+
+/// The values of a long list option in its own order (#76): the current one first, then the list
+/// from its start ("System", "Original", "Automatic", then A to Z), not from where the current one
+/// stands, wrapping round. `start`: the list's first value as `get` shows it.
+fn from_list_start(v: Vec<String>, start: &str) -> Vec<String> {
+    let Some(k) = v.iter().position(|x| x == start).filter(|&k| k > 0) else { return v };
+    let mut out = vec![v[0].clone()];
+    out.extend(v[k..].iter().chain(v[1..k].iter()).filter(|x| **x != v[0]).cloned());
+    out
 }
 
 /// An on / off option, drawn as a switch: it reads "On" or "Off", and changing it flips between
@@ -1556,5 +1588,16 @@ mod search_tests {
     fn a_result_names_its_category() {
         assert_eq!(hit_place(SettingsPage::Playback), "Playback");
         assert_eq!(hit_place(SettingsPage::Markers), "SponsorBlock & DeArrow \u{203A} Segment markers");
+    }
+
+    #[test]
+    fn a_long_list_reads_from_its_start_after_the_current_value() {
+        let v = |x: &[&str]| x.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Deutsch chosen: the walk from it wraps round; shown from the list's start (#76).
+        let walked = v(&["Deutsch", "Español", "System", "English", "Čeština", "Dansk"]);
+        assert_eq!(from_list_start(walked, "System"), v(&["Deutsch", "System", "English", "Čeština", "Dansk", "Español"]));
+        let at_start = v(&["System", "English", "Deutsch"]);
+        assert_eq!(from_list_start(at_start.clone(), "System"), at_start);
+        assert_eq!(from_list_start(v(&["a", "b"]), "x"), v(&["a", "b"]), "no such start: as walked");
     }
 }

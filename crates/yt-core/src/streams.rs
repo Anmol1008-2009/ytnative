@@ -265,7 +265,22 @@ pub fn signed_in(api: &Api, video_id: &str, bearer: &str) -> Result<std::result:
 
 /// [`signed_in`] for a brand account (`page_id`, sent as `X-Goog-PageId`).
 pub fn signed_in_as(api: &Api, video_id: &str, bearer: &str, page_id: Option<&str>) -> Result<std::result::Result<Resolved, String>> {
-    tv_as(api, video_id, Some(bearer), page_id)
+    match tv_as(api, video_id, Some(bearer), page_id)? {
+        // A brand account cannot confirm its age: YouTube asks for "your primary account" (#74),
+        // whose age the browser plays such a video with. Asked again as the primary account.
+        Err(reason) if page_id.is_some() && wants_primary_account(&reason) => {
+            eprintln!("[streams] {video_id}: refused to the brand account for its age; asking as the primary account");
+            tv_as(api, video_id, Some(bearer), None)
+        }
+        r => Ok(r),
+    }
+}
+
+/// YouTube's refusal of a brand account for a video's age ("Sign in to your primary account to
+/// confirm your age"); the clients ask in English (`hl` "en").
+fn wants_primary_account(reason: &str) -> bool {
+    let r = reason.to_ascii_lowercase();
+    r.contains("primary account") && is_age_refusal(&r)
 }
 
 /// The TV client with solved challenges, signed in or (`bearer` None) not.
@@ -751,6 +766,15 @@ mod reason_tests {
         assert!(!is_age_refusal("This video is private"));
         assert!(!is_age_refusal("Video unavailable"));
         assert!(!is_age_refusal(""));
+    }
+
+    #[test]
+    fn a_brand_accounts_age_refusal_is_known() {
+        use super::wants_primary_account;
+        // #74, the signed-in TV client's words for a brand account.
+        assert!(wants_primary_account("Sorry, something is wrong. This video may be inappropriate for some users. Sign in to your primary account to confirm your age."));
+        assert!(!wants_primary_account("Sign in to confirm your age"));
+        assert!(!wants_primary_account("This video is private"));
     }
 }
 

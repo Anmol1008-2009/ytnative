@@ -1,1 +1,2 @@
 - Fixed (webOS 6): Search opened from the player no longer crashes the app; there it uses ytnative's own keys (the TV's keyboard crashed over a video). Thanks @pspzockerscene for the report (#49)
+- Fixed: an age-restricted video refused to a brand account ("sign in to your primary account") is asked for again as the account's primary one. Thanks @pspzockerscene for the report (#74)

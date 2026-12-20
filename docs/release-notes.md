@@ -1,0 +1,1 @@
+- Fixed (webOS 6): Search opened from the player no longer crashes the app; there it uses ytnative's own keys (the TV's keyboard crashed over a video). Thanks @pspzockerscene for the report (#49)

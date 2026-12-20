@@ -39,7 +39,15 @@ pub fn exclusive() -> bool {
 /// The TV's keyboard may be opened now: the setting, not over a video where it crashed, and
 /// never beside the mini player.
 pub fn may_open() -> bool {
-    opens(wanted(), MINI.load(Ordering::SeqCst), CRASHED_OVER_VIDEO.load(Ordering::SeqCst), video_open())
+    let crashed = CRASHED_OVER_VIDEO.load(Ordering::SeqCst) || never_over_video();
+    opens(wanted(), MINI.load(Ordering::SeqCst), crashed, video_open())
+}
+
+/// webOS 6: LG's SDL crashed opening the keyboard over a video on two 6.5 sets (#49, 2026-12-20:
+/// again after the crash mark was cleared), so there it is not tried over a video at all; this
+/// does not go away with the mark.
+fn never_over_video() -> bool {
+    !cfg!(windows) && plx_platform::tv::device::info().major == 6
 }
 
 /// [`may_open`]'s rule: `wanted` by the setting, `mini`: the mini player is up, `crashed`: the
